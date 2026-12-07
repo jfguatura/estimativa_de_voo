@@ -3,15 +3,44 @@
 /* =========================================================================
    Estimativa de Tempo de Voo
    - Dados: Aeródromos públicos (ANAC), atualizados mensalmente via GitHub Actions
-   - Seleção de origem/destino pelos campos OU clicando no aeroporto no mapa
-   - Exportação do trajeto calculado em PDF (mapa + dados)
+   - Modo Avião: origem/destino em aeródromos (campos ou clique no mapa)
+   - Modo Helicóptero: origem/destino em aeródromo, ponto no mapa ou coordenadas
+   - Exportação do trajeto calculado em PDF (mapa + dados + parâmetros)
+   AVISO: ferramenta de estimativa para planejamento. Não substitui o plano de
+   voo oficial nem o planejamento feito pelo operador da aeronave.
    ========================================================================= */
 
-const AERONAVES = {
+/* ------------------------------ Parâmetros ------------------------------
+   Todos os parâmetros de cálculo ficam aqui e são exibidos ao usuário.
+   Para atualizar com dados oficiais do operador, basta alterar estes valores. */
+
+// Aviões: subida + descida (distância fixa a velocidade média menor) + cruzeiro
+const AVIOES = {
   vc1: { nome: 'VC-1 (Airbus A319)', subidaDescida: 314, velSubidaDescida: 537, velCruzeiro: 833 },
   vc2: { nome: 'VC-2 (Embraer E-190)', subidaDescida: 268, velSubidaDescida: 537, velCruzeiro: 852 },
   kc30: { nome: 'KC-30 (Airbus A330)', subidaDescida: 362, velSubidaDescida: 546, velCruzeiro: 870 }
 };
+
+// Helicópteros: acréscimo fixo (partida, decolagem, aproximação e pouso) + cruzeiro.
+// Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.
+const HELICOPTEROS = {
+  vh35: {
+    nome: 'VH-35 (Airbus H135)', velCruzeiro: 252, alcance: 633, autonomia: '3h36',
+    fonte: 'Airbus Helicopters, H135: velocidade de cruzeiro rápida 252 km/h; alcance 633 km e autonomia 3h36 com tanque padrão.'
+  },
+  vh36: {
+    nome: 'VH-36 (Airbus H225M Caracal)', velCruzeiro: 262, alcance: 920, autonomia: '4h30',
+    fonte: 'Airbus Helicopters, H225M: velocidade de cruzeiro recomendada 262 km/h; alcance 920 km e autonomia 4h30 com tanques padrão.'
+  },
+  h60: {
+    nome: 'H-60L Black Hawk (Sikorsky UH-60L)', velCruzeiro: 278, alcance: 520, autonomia: null,
+    fonte: 'Cruzeiro: Exército dos EUA, UH-60L, 150 kt (278 km/h). Alcance: Sikorsky, S-70 Black Hawk, 520 km (alcance básico).'
+  }
+};
+const HELI_ACRESCIMO_MIN = 5;    // minutos somados ao tempo de cruzeiro (partida, decolagem, aproximação e pouso)
+const HELI_RESERVA_MIN = 30;     // reserva de combustível usada apenas no aviso de alcance
+
+const AVISO_OFICIAL = 'Estimativa para planejamento. Não substitui o plano de voo oficial.';
 
 const SIGLAS_UF = {
   'Acre': 'AC', 'Alagoas': 'AL', 'Amapá': 'AP', 'Amazonas': 'AM', 'Bahia': 'BA', 'Ceará': 'CE',
@@ -26,15 +55,17 @@ const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const COR_ROTA = '#d9480f';
 const COR_ORIGEM = '#1a7f37';
 const COR_DESTINO = '#c62828';
+const LADOS = ['origem', 'destino'];
 
 const estado = {
+  modo: 'aviao',             // 'aviao' | 'heli'
   aeroportos: [],
   porCiad: new Map(),
   porMunicipio: new Map(),   // chave "MUNICÍPIO|UF" -> [aeroportos]
   municipios: [],            // [{value, label}]
   dataAtualizacao: null,     // texto dd/mm/aaaa
   pistas: {},                // CIAD -> [pistas] (cadastro ANAC de mai/2025)
-  origem: null,
+  origem: null,              // aeródromo (objeto da ANAC) ou ponto {tipo:'ponto', ...}
   destino: null,
   trajeto: null
 };
@@ -68,6 +99,47 @@ function formatarTempo(horas) {
   return `${Math.floor(totalMin / 60)}h ${String(totalMin % 60).padStart(2, '0')}min`;
 }
 
+function km(valor) {
+  return `${Math.round(valor).toLocaleString('pt-BR')} km`;
+}
+
+function ehPonto(p) {
+  return p && p.tipo === 'ponto';
+}
+
+function idLocal(p) {
+  return ehPonto(p) ? p.id : p.ciad;
+}
+
+// Graus decimais -> graus, minutos e segundos (ex.: 15°47'38"S)
+function formatarGMS(valor, eixo) {
+  const hemisferio = eixo === 'lat' ? (valor < 0 ? 'S' : 'N') : (valor < 0 ? 'W' : 'E');
+  let total = Math.round(Math.abs(valor) * 3600);
+  const g = Math.floor(total / 3600); total -= g * 3600;
+  const m = Math.floor(total / 60);
+  const s = total - m * 60;
+  const gTxt = eixo === 'lon' ? String(g).padStart(3, '0') : String(g).padStart(2, '0');
+  return `${gTxt}°${String(m).padStart(2, '0')}'${String(s).padStart(2, '0')}"${hemisferio}`;
+}
+
+function coordenadasTexto(p) {
+  if (!ehPonto(p) && p.latitude_gms) return `${p.latitude_gms} ${p.longitude_gms}`;
+  return `${formatarGMS(p.latitude, 'lat')} ${formatarGMS(p.longitude, 'lon')}`;
+}
+
+function coordenadasDecimais(p) {
+  return `${p.latitude.toFixed(5).replace('.', ',')}; ${p.longitude.toFixed(5).replace('.', ',')}`;
+}
+
+// Rótulo curto usado no resultado, no mapa e no PDF
+function rotuloCurto(p) {
+  return ehPonto(p) ? `${formatarGMS(p.latitude, 'lat')} ${formatarGMS(p.longitude, 'lon')}` : p.codigo_oaci;
+}
+
+function codigoArquivo(p) {
+  return ehPonto(p) ? `${p.latitude.toFixed(3)}_${p.longitude.toFixed(3)}` : p.codigo_oaci;
+}
+
 function showLoading(mensagem = 'Carregando...') {
   document.getElementById('loading-message').textContent = mensagem;
   document.getElementById('loading-spinner').style.display = 'flex';
@@ -90,6 +162,69 @@ function showMessage(mensagem, tipo = 'success') {
 function showError(mensagem) {
   showMessage(mensagem, 'error');
   console.error(mensagem);
+}
+
+/* ------------------------- Coordenadas e pontos ------------------------ */
+
+/* Aceita:
+   - decimal: -15.7939 | -15,7939 | 15.7939 S
+   - graus e minutos: 15°47.6'S | 15 47,6 S
+   - graus, minutos e segundos: 15°47'38"S | 15 47 38 S | -15 47 38
+   Hemisfério: N/S para latitude; E/L (leste) ou W/O (oeste) para longitude. */
+function interpretarCoordenada(texto, eixo) {
+  const bruto = String(texto || '').trim().toUpperCase();
+  if (!bruto) return { erro: 'vazio' };
+
+  const letras = bruto.replace(/[^A-Z]/g, '');
+  if (letras.length > 1) return { erro: 'formato' };
+  const validas = eixo === 'lat' ? 'NS' : 'EWLO';
+  if (letras && !validas.includes(letras)) {
+    return { erro: eixo === 'lat' ? 'Use N ou S na latitude.' : 'Use E/L ou W/O na longitude.' };
+  }
+
+  const numeros = (bruto.match(/\d+(?:[.,]\d+)?/g) || []).map(n => parseFloat(n.replace(',', '.')));
+  if (numeros.length < 1 || numeros.length > 3) return { erro: 'formato' };
+  const [g, m = 0, s = 0] = numeros;
+  if (m >= 60 || s >= 60) return { erro: 'Minutos e segundos devem ser menores que 60.' };
+  if (numeros.length > 1 && !Number.isInteger(g)) return { erro: 'formato' };
+
+  let valor = g + m / 60 + s / 3600;
+  const negativo = /^\s*-/.test(bruto) || ['S', 'W', 'O'].includes(letras);
+  if (negativo) valor = -valor;
+
+  const limite = eixo === 'lat' ? 90 : 180;
+  if (Math.abs(valor) > limite) {
+    return { erro: eixo === 'lat' ? 'A latitude deve estar entre -90 e 90.' : 'A longitude deve estar entre -180 e 180.' };
+  }
+  return { valor };
+}
+
+function aeroportoMaisProximo(lat, lon) {
+  let melhor = null;
+  let menor = Infinity;
+  for (const a of estado.aeroportos) {
+    const d = calcularDistancia(lat, lon, a.latitude, a.longitude);
+    if (d < menor) { menor = d; melhor = a; }
+  }
+  return melhor ? { aero: melhor, distancia: menor } : null;
+}
+
+function criarPonto(lat, lon, origemDoDado) {
+  return {
+    tipo: 'ponto',
+    id: `ponto:${lat.toFixed(6)},${lon.toFixed(6)}`,
+    latitude: lat,
+    longitude: lon,
+    nome: origemDoDado === 'coord' ? 'Coordenadas informadas' : 'Ponto escolhido no mapa',
+    entrada: origemDoDado,          // 'mapa' | 'coord'
+    referencia: aeroportoMaisProximo(lat, lon)
+  };
+}
+
+function textoReferencia(p) {
+  if (!p.referencia) return '';
+  const { aero, distancia } = p.referencia;
+  return `a ${km(distancia)} de ${aero.codigo_oaci} (${aero.municipio}/${aero.uf_sigla})`;
 }
 
 /* ---------------------------- Carga de dados --------------------------- */
@@ -171,21 +306,8 @@ async function carregarDadosAeroportos() {
   }
 }
 
+
 /* --------------------------------- Mapa -------------------------------- */
-
-function iconeAeroporto(aero) {
-  const classe = aero.situacao === 'Interditado' ? 'marcador-aero interditado' : 'marcador-aero';
-  return L.divIcon({ className: '', html: `<div class="${classe}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -6] });
-}
-
-function iconeSelecao(tipo) {
-  const icone = tipo === 'origem' ? 'fa-plane-departure' : 'fa-plane-arrival';
-  return L.divIcon({
-    className: '',
-    html: `<div class="marcador-selecao ${tipo}"><i class="fas ${icone}"></i></div>`,
-    iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14]
-  });
-}
 
 function numeroBR(valor, casas = 0) {
   if (valor === null || valor === undefined || valor === '') return '';
@@ -270,6 +392,42 @@ function gerarPopup(aero) {
     </div>`;
 }
 
+
+function iconeAeroporto(aero) {
+  const classe = aero.situacao === 'Interditado' ? 'marcador-aero interditado' : 'marcador-aero';
+  return L.divIcon({ className: '', html: `<div class="${classe}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -6] });
+}
+
+function iconeSelecao(lado) {
+  const icone = estado.modo === 'heli' ? 'fa-helicopter' : (lado === 'origem' ? 'fa-plane-departure' : 'fa-plane-arrival');
+  return L.divIcon({
+    className: '',
+    html: `<div class="marcador-selecao ${lado}"><i class="fas ${icone}"></i></div>`,
+    iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14]
+  });
+}
+
+// Popup de um ponto livre (clique no mapa ou coordenadas)
+function gerarPopupPonto(p, comBotoes) {
+  const botoes = comBotoes ? `
+      <div class="popup-botoes">
+        <button type="button" class="b-origem" data-definir-ponto="origem" data-lat="${p.latitude}" data-lon="${p.longitude}">Definir como origem</button>
+        <button type="button" class="b-destino" data-definir-ponto="destino" data-lat="${p.latitude}" data-lon="${p.longitude}">Definir como destino</button>
+      </div>` : '';
+  return `
+    <div class="popup-aero">
+      <div class="cabecalho">
+        <div class="titulo">${esc(p.nome)}</div>
+        <div class="sub"><i class="fas fa-location-crosshairs"></i> ${esc(coordenadasTexto(p))}</div>
+      </div>
+      <table>
+        ${linhaInfo('Decimal', esc(coordenadasDecimais(p)))}
+        ${linhaInfo('Referência', esc(textoReferencia(p)))}
+      </table>
+      ${botoes}
+    </div>`;
+}
+
 function inicializarMapa() {
   mapa = L.map('map', { zoomControl: true }).setView([-15.78, -47.93], 4);
   L.tileLayer(TILE_URL, {
@@ -287,16 +445,34 @@ function inicializarMapa() {
   camadaSelecao = L.layerGroup().addTo(mapa);
   mapa.fitBounds(cluster.getBounds(), { padding: [20, 20] });
 
+  // Modo helicóptero: clique em qualquer lugar do mapa abre a opção de usar o ponto
+  mapa.on('click', e => {
+    if (estado.modo !== 'heli') return;
+    const p = criarPonto(e.latlng.lat, e.latlng.lng, 'mapa');
+    L.popup({ maxWidth: 320, minWidth: 260 }).setLatLng(e.latlng).setContent(gerarPopupPonto(p, true)).openOn(mapa);
+  });
+
   // Botões "Definir como origem/destino" dentro dos popups
   mapa.on('popupopen', e => {
-    e.popup.getElement().querySelectorAll('[data-definir]').forEach(botao => {
+    const el = e.popup.getElement();
+    el.querySelectorAll('[data-definir]').forEach(botao => {
       botao.addEventListener('click', () => {
         const aero = estado.porCiad.get(botao.dataset.ciad);
         if (!aero) return;
         mapa.closePopup();
-        definirPonto(botao.dataset.definir, aero);
+        definirLocal(botao.dataset.definir, aero);
         const rotulo = botao.dataset.definir === 'origem' ? 'Origem' : 'Destino';
         if (!estado.trajeto) showMessage(`${rotulo} definida: ${aero.codigo_oaci} – ${aero.nome}`, 'info');
+      });
+    });
+    el.querySelectorAll('[data-definir-ponto]').forEach(botao => {
+      botao.addEventListener('click', () => {
+        const lado = botao.dataset.definirPonto;
+        const p = criarPonto(parseFloat(botao.dataset.lat), parseFloat(botao.dataset.lon), 'mapa');
+        mapa.closePopup();
+        definirLocal(lado, p);
+        const rotulo = lado === 'origem' ? 'Origem' : 'Destino';
+        if (!estado.trajeto) showMessage(`${rotulo} definida no mapa: ${rotuloCurto(p)}`, 'info');
       });
     });
   });
@@ -304,11 +480,11 @@ function inicializarMapa() {
 
 function atualizarMarcadoresSelecao() {
   camadaSelecao.clearLayers();
-  for (const tipo of ['origem', 'destino']) {
-    const aero = estado[tipo];
-    if (!aero) continue;
-    L.marker([aero.latitude, aero.longitude], { icon: iconeSelecao(tipo), zIndexOffset: 1000, title: `${tipo === 'origem' ? 'Origem' : 'Destino'}: ${aero.nome}` })
-      .bindPopup(() => gerarPopup(aero), { maxWidth: 340, minWidth: 280 })
+  for (const lado of LADOS) {
+    const p = estado[lado];
+    if (!p) continue;
+    L.marker([p.latitude, p.longitude], { icon: iconeSelecao(lado), zIndexOffset: 1000, title: `${lado === 'origem' ? 'Origem' : 'Destino'}: ${p.nome}` })
+      .bindPopup(() => (ehPonto(p) ? gerarPopupPonto(p, false) : gerarPopup(p)), { maxWidth: 340, minWidth: 260 })
       .addTo(camadaSelecao);
   }
 }
@@ -345,65 +521,126 @@ function opcoesAeroportos(lista) {
   return lista.map(a => ({ value: a.ciad, label: rotuloAeroporto(a) }));
 }
 
-// Atualiza os dois campos de um lado (origem ou destino) para refletir o estado
-function sincronizarCampos(tipo) {
+function mostrarAba(lado, aba) {
+  document.querySelectorAll(`.abas[data-lado="${lado}"] button`).forEach(b => {
+    const ativa = b.dataset.aba === aba;
+    b.classList.toggle('ativa', ativa);
+    b.setAttribute('aria-selected', ativa ? 'true' : 'false');
+  });
+  document.querySelectorAll(`.painel-aba[data-lado="${lado}"]`).forEach(p => {
+    p.hidden = p.dataset.aba !== aba;
+  });
+}
+
+// Atualiza campos, aba ativa e quadro de informação de um lado (origem ou destino)
+function sincronizarCampos(lado) {
+  const p = estado[lado];
   sincronizando = true;
   try {
-    const aero = estado[tipo];
+    const aero = p && !ehPonto(p) ? p : null;
     const chave = aero ? chaveMunicipio(aero) : '';
-    preencherChoices(seletores[`municipio-${tipo}`], estado.municipios, chave, PLACEHOLDER_MUNICIPIO);
+    preencherChoices(seletores[`municipio-${lado}`], estado.municipios, chave, PLACEHOLDER_MUNICIPIO);
     const lista = aero ? estado.porMunicipio.get(chave) : estado.aeroportos;
-    preencherChoices(seletores[`aeroporto-${tipo}`], opcoesAeroportos(lista), aero ? aero.ciad : '', PLACEHOLDER_AEROPORTO);
+    preencherChoices(seletores[`aeroporto-${lado}`], opcoesAeroportos(lista), aero ? aero.ciad : '', PLACEHOLDER_AEROPORTO);
   } finally {
     sincronizando = false;
+  }
+
+  if (ehPonto(p)) {
+    mostrarAba(lado, p.entrada === 'coord' ? 'coord' : 'mapa');
+    if (p.entrada === 'coord') {
+      document.getElementById(`lat-${lado}`).value = formatarGMS(p.latitude, 'lat');
+      document.getElementById(`lon-${lado}`).value = formatarGMS(p.longitude, 'lon');
+    }
+  } else if (p) {
+    mostrarAba(lado, 'aeroporto');
+  }
+
+  const info = document.getElementById(`ponto-info-${lado}`);
+  if (ehPonto(p)) {
+    info.innerHTML = `
+      <div><i class="fas fa-location-crosshairs"></i> <strong>${esc(coordenadasTexto(p))}</strong></div>
+      <div class="sec">Decimal: ${esc(coordenadasDecimais(p))}</div>
+      ${p.referencia ? `<div class="sec">Referência: ${esc(textoReferencia(p))}</div>` : ''}`;
+    info.hidden = false;
+  } else {
+    info.innerHTML = '';
+    info.hidden = true;
   }
 }
 
 function inicializarSeletores() {
-  for (const tipo of ['origem', 'destino']) {
-    seletores[`municipio-${tipo}`] = criarChoices(`municipio-${tipo}`, PLACEHOLDER_MUNICIPIO);
-    seletores[`aeroporto-${tipo}`] = criarChoices(`aeroporto-${tipo}`, PLACEHOLDER_AEROPORTO);
-    sincronizarCampos(tipo);
+  for (const lado of LADOS) {
+    seletores[`municipio-${lado}`] = criarChoices(`municipio-${lado}`, PLACEHOLDER_MUNICIPIO);
+    seletores[`aeroporto-${lado}`] = criarChoices(`aeroporto-${lado}`, PLACEHOLDER_AEROPORTO);
+    sincronizarCampos(lado);
 
-    document.getElementById(`municipio-${tipo}`).addEventListener('change', () => {
+    document.getElementById(`municipio-${lado}`).addEventListener('change', () => {
       if (sincronizando) return;
-      const chave = seletores[`municipio-${tipo}`].getValue(true);
+      const chave = seletores[`municipio-${lado}`].getValue(true);
       const lista = chave ? (estado.porMunicipio.get(chave) || []) : estado.aeroportos;
       if (lista.length === 1 && chave) {
-        definirPonto(tipo, lista[0]);
+        definirLocal(lado, lista[0]);
         return;
       }
-      estado[tipo] = null;
+      estado[lado] = null;
       sincronizando = true;
       try {
-        preencherChoices(seletores[`aeroporto-${tipo}`], opcoesAeroportos(lista), '', PLACEHOLDER_AEROPORTO);
+        preencherChoices(seletores[`aeroporto-${lado}`], opcoesAeroportos(lista), '', PLACEHOLDER_AEROPORTO);
       } finally {
         sincronizando = false;
       }
+      document.getElementById(`ponto-info-${lado}`).hidden = true;
       aoMudarSelecao();
       if (chave && lista.length > 1) {
-        seletores[`aeroporto-${tipo}`].showDropdown();
+        seletores[`aeroporto-${lado}`].showDropdown();
       }
     });
 
-    document.getElementById(`aeroporto-${tipo}`).addEventListener('change', () => {
+    document.getElementById(`aeroporto-${lado}`).addEventListener('change', () => {
       if (sincronizando) return;
-      const ciad = seletores[`aeroporto-${tipo}`].getValue(true);
+      const ciad = seletores[`aeroporto-${lado}`].getValue(true);
       const aero = ciad ? estado.porCiad.get(ciad) : null;
       if (aero) {
-        definirPonto(tipo, aero);
+        definirLocal(lado, aero);
         if (!estado.trajeto) mapa.panTo([aero.latitude, aero.longitude]);
       } else {
-        estado[tipo] = null;
+        estado[lado] = null;
         aoMudarSelecao();
       }
+    });
+
+    // Abas (modo helicóptero)
+    document.querySelectorAll(`.abas[data-lado="${lado}"] button`).forEach(botao => {
+      botao.addEventListener('click', () => mostrarAba(lado, botao.dataset.aba));
+    });
+
+    // Coordenadas digitadas
+    const aplicar = () => aplicarCoordenadas(lado);
+    document.getElementById(`aplicar-${lado}`).addEventListener('click', aplicar);
+    [`lat-${lado}`, `lon-${lado}`].forEach(id => {
+      document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') aplicar(); });
     });
   }
 }
 
-function definirPonto(tipo, aero) {
-  estado[tipo] = aero;
-  sincronizarCampos(tipo);
+function aplicarCoordenadas(lado) {
+  const lat = interpretarCoordenada(document.getElementById(`lat-${lado}`).value, 'lat');
+  const lon = interpretarCoordenada(document.getElementById(`lon-${lado}`).value, 'lon');
+  const msgFormato = 'Formato não reconhecido. Exemplos: -15,7939 ou 15°47\'38"S.';
+  if (lat.erro) { showError(`Latitude: ${lat.erro === 'formato' || lat.erro === 'vazio' ? msgFormato : lat.erro}`); return; }
+  if (lon.erro) { showError(`Longitude: ${lon.erro === 'formato' || lon.erro === 'vazio' ? msgFormato : lon.erro}`); return; }
+  const p = criarPonto(lat.valor, lon.valor, 'coord');
+  definirLocal(lado, p);
+  if (!estado.trajeto) {
+    mapa.setView([p.latitude, p.longitude], Math.max(mapa.getZoom(), 8));
+    showMessage(`${lado === 'origem' ? 'Origem' : 'Destino'} definida: ${rotuloCurto(p)}`, 'info');
+  }
+}
+
+function definirLocal(lado, local) {
+  estado[lado] = local;
+  sincronizarCampos(lado);
   aoMudarSelecao();
 }
 
@@ -414,16 +651,150 @@ function inverterOrigemDestino() {
   aoMudarSelecao();
 }
 
-// Volta a página ao estado inicial: aeronave, origem, destino, rota e enquadramento do mapa
+/* ---------------------------- Modo e aeronave -------------------------- */
+
+function aeronaveSelecionada() {
+  const tipo = document.getElementById('aeronave').value;
+  if (!tipo) return null;
+  if (tipo === 'custom') {
+    const vel = parseFloat(document.getElementById('velocidade-personalizada').value);
+    if (estado.modo === 'heli') {
+      const acr = parseFloat(document.getElementById('acrescimo-personalizado').value);
+      const alc = parseFloat(document.getElementById('alcance-personalizado').value);
+      return {
+        personalizado: true,
+        nome: `Helicóptero personalizado (${Number.isFinite(vel) ? vel.toLocaleString('pt-BR') : '?'} km/h)`,
+        velCruzeiro: vel,
+        acrescimoMin: Number.isFinite(acr) && acr >= 0 ? acr : HELI_ACRESCIMO_MIN,
+        alcance: Number.isFinite(alc) && alc > 0 ? alc : null
+      };
+    }
+    return { personalizado: true, nome: `Avião personalizado (${Number.isFinite(vel) ? vel.toLocaleString('pt-BR') : '?'} km/h)`, velCruzeiro: vel };
+  }
+  const base = estado.modo === 'heli' ? HELICOPTEROS[tipo] : AVIOES[tipo];
+  if (!base) return null;
+  return estado.modo === 'heli' ? { ...base, acrescimoMin: HELI_ACRESCIMO_MIN } : { ...base };
+}
+
+// Lista de parâmetros (rótulo, valor) usada na tela e no PDF
+function listaParametros(a) {
+  if (!a) return [];
+  if (estado.modo === 'heli') {
+    const linhas = [
+      ['Velocidade de cruzeiro', Number.isFinite(a.velCruzeiro) ? `${a.velCruzeiro.toLocaleString('pt-BR')} km/h` : '—'],
+      ['Acréscimo (partida, decolagem e pouso)', `${a.acrescimoMin.toLocaleString('pt-BR')} min`]
+    ];
+    if (a.alcance) {
+      linhas.push(['Alcance de catálogo (sem reserva)', km(a.alcance)]);
+      if (Number.isFinite(a.velCruzeiro)) {
+        linhas.push([`Alcance com reserva de ${HELI_RESERVA_MIN} min`, km(Math.max(0, a.alcance - a.velCruzeiro * HELI_RESERVA_MIN / 60))]);
+      }
+    }
+    if (a.autonomia) linhas.push(['Autonomia de catálogo', a.autonomia]);
+    return linhas;
+  }
+  if (a.personalizado) {
+    return [['Velocidade de cruzeiro', Number.isFinite(a.velCruzeiro) ? `${a.velCruzeiro.toLocaleString('pt-BR')} km/h` : '—'],
+      ['Subida e descida', 'não consideradas']];
+  }
+  return [
+    ['Subida + descida', `${km(a.subidaDescida)} a ${a.velSubidaDescida.toLocaleString('pt-BR')} km/h`],
+    ['Velocidade de cruzeiro', `${a.velCruzeiro.toLocaleString('pt-BR')} km/h`]
+  ];
+}
+
+function formulaTexto() {
+  return estado.modo === 'heli'
+    ? 'Tempo = acréscimo fixo + distância ÷ velocidade de cruzeiro.'
+    : 'Tempo = trecho de subida e descida (distância fixa a velocidade menor) + restante em velocidade de cruzeiro.';
+}
+
+function fonteParametros(a) {
+  if (!a) return '';
+  if (a.personalizado) return 'Parâmetros informados pelo usuário.';
+  if (estado.modo === 'heli') {
+    return `${a.fonte} Valores de catálogo (peso máximo, nível do mar, atmosfera padrão, sem vento, sem reserva). `
+      + `Acréscimo de ${HELI_ACRESCIMO_MIN} min e reserva de ${HELI_RESERVA_MIN} min adotados por esta ferramenta.`;
+  }
+  return 'Parâmetros internos da ferramenta para cada aeronave.';
+}
+
+function renderizarParametros() {
+  const caixa = document.getElementById('parametros');
+  const a = aeronaveSelecionada();
+  if (!a) { caixa.hidden = true; caixa.innerHTML = ''; return; }
+  caixa.innerHTML = `
+    <div class="parametros-titulo"><i class="fas fa-sliders"></i> Parâmetros usados no cálculo</div>
+    <table>${listaParametros(a).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+    <div class="formula">${esc(formulaTexto())}</div>
+    <div class="fonte">${esc(fonteParametros(a))}</div>`;
+  caixa.hidden = false;
+}
+
+function opcoesAeronave() {
+  const lista = estado.modo === 'heli' ? HELICOPTEROS : AVIOES;
+  return Object.entries(lista).map(([valor, a]) => ({ valor, nome: a.nome }));
+}
+
+function preencherAeronaves() {
+  const sel = document.getElementById('aeronave');
+  sel.innerHTML = '';
+  sel.add(new Option(estado.modo === 'heli' ? 'Selecione um helicóptero...' : 'Selecione uma aeronave...', ''));
+  sel.options[0].disabled = true;
+  opcoesAeronave().forEach(o => sel.add(new Option(o.nome, o.valor)));
+  sel.add(new Option('Personalizado', 'custom'));
+  sel.value = '';
+  atualizarCamposPersonalizados();
+}
+
+function atualizarCamposPersonalizados() {
+  const custom = document.getElementById('aeronave').value === 'custom';
+  document.getElementById('custom-speed-input').style.display = custom ? 'block' : 'none';
+  document.querySelectorAll('.so-heli-custom').forEach(el => {
+    el.style.display = custom && estado.modo === 'heli' ? 'block' : 'none';
+  });
+  const vel = document.getElementById('velocidade-personalizada');
+  vel.placeholder = estado.modo === 'heli' ? 'Ex.: 250' : 'Ex.: 800';
+}
+
+function definirModo(modo) {
+  if (modo === estado.modo) return;
+  estado.modo = modo;
+  document.body.dataset.modo = modo;
+  document.querySelectorAll('#seletor-modo button').forEach(b => {
+    const ativo = b.dataset.modo === modo;
+    b.classList.toggle('ativo', ativo);
+    b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+  });
+
+  // Aviões só operam entre aeródromos: pontos livres são descartados ao voltar para o modo avião
+  for (const lado of LADOS) {
+    if (modo === 'aviao' && ehPonto(estado[lado])) estado[lado] = null;
+    mostrarAba(lado, 'aeroporto');
+    sincronizarCampos(lado);
+  }
+  document.getElementById('titulo-icone').className = modo === 'heli' ? 'fas fa-helicopter' : 'fas fa-plane';
+  document.getElementById('dica-texto').innerHTML = modo === 'heli'
+    ? 'Para cada lado, escolha um <strong>aeródromo</strong>, <strong>clique em qualquer ponto do mapa</strong> ou <strong>digite as coordenadas</strong>.'
+    : 'Preencha os campos abaixo <strong>ou</strong> clique num aeroporto no mapa e escolha <span class="tag tag-origem">Origem</span> ou <span class="tag tag-destino">Destino</span>.';
+  preencherAeronaves();
+  renderizarParametros();
+  aoMudarSelecao();
+}
+
+// Volta a página ao estado inicial (mantém o modo escolhido)
 function limparTudo() {
   estado.origem = null;
   estado.destino = null;
-  const selAeronave = document.getElementById('aeronave');
-  selAeronave.value = '';
-  document.getElementById('velocidade-personalizada').value = '';
-  document.getElementById('custom-speed-input').style.display = 'none';
-  sincronizarCampos('origem');
-  sincronizarCampos('destino');
+  document.getElementById('aeronave').value = '';
+  ['velocidade-personalizada', 'acrescimo-personalizado', 'alcance-personalizado',
+    'lat-origem', 'lon-origem', 'lat-destino', 'lon-destino'].forEach(id => { document.getElementById(id).value = ''; });
+  atualizarCamposPersonalizados();
+  for (const lado of LADOS) {
+    mostrarAba(lado, 'aeroporto');
+    sincronizarCampos(lado);
+  }
+  renderizarParametros();
   limparTrajeto();
   atualizarMarcadoresSelecao();
   mapa.closePopup();
@@ -442,25 +813,49 @@ function calcularDistancia(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Subida + descida a velocidade média menor; restante em cruzeiro (ver README)
-function calcularTempo(tipoAeronave, distancia, velocidadePersonalizada) {
-  if (tipoAeronave === 'custom') return distancia / velocidadePersonalizada;
-  const p = AERONAVES[tipoAeronave];
-  const cruzeiro = Math.max(0, distancia - p.subidaDescida);
-  return p.subidaDescida / p.velSubidaDescida + cruzeiro / p.velCruzeiro;
+function calcularTempo(a, distancia) {
+  if (estado.modo === 'heli') {
+    return a.acrescimoMin / 60 + distancia / a.velCruzeiro;
+  }
+  if (a.personalizado) return distancia / a.velCruzeiro;
+  // Aviões: subida + descida a velocidade média menor; restante em cruzeiro (ver README)
+  const cruzeiro = Math.max(0, distancia - a.subidaDescida);
+  return a.subidaDescida / a.velSubidaDescida + cruzeiro / a.velCruzeiro;
+}
+
+// Avisos de alcance (só helicópteros): devolve [{nivel, texto}]
+function avisosAlcance(a, distancia) {
+  if (estado.modo !== 'heli' || !a.alcance || !Number.isFinite(a.velCruzeiro)) return [];
+  const alcanceUtil = Math.max(1, a.alcance - a.velCruzeiro * HELI_RESERVA_MIN / 60);
+  if (distancia <= alcanceUtil) return [];
+  const paradas = Math.ceil(distancia / alcanceUtil) - 1;
+  if (distancia > a.alcance) {
+    return [{
+      nivel: 'alerta',
+      texto: `Trecho acima do alcance de catálogo (${km(a.alcance)}). Prever reabastecimento: ao menos ${paradas} parada(s), `
+        + `considerando ${km(alcanceUtil)} por perna com reserva de ${HELI_RESERVA_MIN} min. O tempo de solo das paradas não está incluído.`
+    }];
+  }
+  return [{
+    nivel: 'atencao',
+    texto: `Trecho acima do alcance com reserva de ${HELI_RESERVA_MIN} min (${km(alcanceUtil)}). `
+      + 'Avaliar a necessidade de reabastecimento.'
+  }];
 }
 
 // Retorna mensagem de erro (string) ou null se tudo estiver pronto para calcular
 function validarEntrada() {
-  const tipo = document.getElementById('aeronave').value;
-  if (!tipo) return 'Selecione a aeronave.';
-  if (tipo === 'custom') {
-    const v = parseFloat(document.getElementById('velocidade-personalizada').value);
-    if (!Number.isFinite(v) || v <= 0) return 'Informe uma velocidade de cruzeiro válida.';
+  const a = aeronaveSelecionada();
+  if (!a) return estado.modo === 'heli' ? 'Selecione o helicóptero.' : 'Selecione a aeronave.';
+  if (a.personalizado && (!Number.isFinite(a.velCruzeiro) || a.velCruzeiro <= 0)) {
+    return 'Informe uma velocidade de cruzeiro válida.';
   }
-  if (!estado.origem) return 'Selecione o aeroporto de origem (nos campos ou clicando no mapa).';
-  if (!estado.destino) return 'Selecione o aeroporto de destino (nos campos ou clicando no mapa).';
-  if (estado.origem.ciad === estado.destino.ciad) return 'Origem e destino são o mesmo aeroporto.';
+  const comoEscolher = estado.modo === 'heli'
+    ? '(aeródromo, ponto no mapa ou coordenadas)'
+    : '(nos campos ou clicando no mapa)';
+  if (!estado.origem) return `Defina a origem ${comoEscolher}.`;
+  if (!estado.destino) return `Defina o destino ${comoEscolher}.`;
+  if (idLocal(estado.origem) === idLocal(estado.destino)) return 'Origem e destino são o mesmo local.';
   return null;
 }
 
@@ -474,6 +869,7 @@ function limparTrajeto() {
 // Chamado sempre que origem, destino ou aeronave mudam: recalcula sozinho se possível
 function aoMudarSelecao() {
   atualizarMarcadoresSelecao();
+  renderizarParametros();
   if (validarEntrada() === null) {
     calcularTrajeto();
   } else {
@@ -489,43 +885,43 @@ function calcularTrajeto() {
     return;
   }
 
-  const selAeronave = document.getElementById('aeronave');
-  const tipo = selAeronave.value;
-  const velCustom = parseFloat(document.getElementById('velocidade-personalizada').value);
+  const a = aeronaveSelecionada();
   const { origem, destino } = estado;
-
   const distancia = calcularDistancia(origem.latitude, origem.longitude, destino.latitude, destino.longitude);
-  const tempo = calcularTempo(tipo, distancia, velCustom);
-  const nomeAeronave = tipo === 'custom'
-    ? `Personalizado (${velCustom.toLocaleString('pt-BR')} km/h)`
-    : AERONAVES[tipo].nome;
+  const tempo = calcularTempo(a, distancia);
+  const avisos = avisosAlcance(a, distancia);
+  [origem, destino].filter(p => !ehPonto(p) && p.situacao === 'Interditado')
+    .forEach(p => avisos.push({ nivel: 'alerta', texto: `${p.codigo_oaci} consta como interditado na ANAC.` }));
 
-  estado.trajeto = { aeronave: nomeAeronave, origem, destino, distancia, tempo };
+  estado.trajeto = {
+    modo: estado.modo, aeronave: a.nome, parametros: listaParametros(a), fonte: fonteParametros(a),
+    origem, destino, distancia, tempo, avisos
+  };
 
   if (linhaVoo) mapa.removeLayer(linhaVoo);
   linhaVoo = L.polyline([[origem.latitude, origem.longitude], [destino.latitude, destino.longitude]],
     { color: COR_ROTA, weight: 4, opacity: 0.9, dashArray: '10 6' }).addTo(mapa);
   linhaVoo.bindPopup(
-    `<strong>${esc(nomeAeronave)}</strong><br>
-     <strong>Distância:</strong> ${Math.round(distancia).toLocaleString('pt-BR')} km<br>
-     <strong>Tempo estimado:</strong> ${formatarTempo(tempo)}`);
-  mapa.fitBounds(linhaVoo.getBounds(), { padding: [60, 60], maxZoom: 9 });
-
-  const avisos = [origem, destino].filter(a => a.situacao === 'Interditado')
-    .map(a => `<div class="linha" style="color:var(--error-color)">⚠ ${esc(a.codigo_oaci)} consta como interditado</div>`).join('');
+    `<strong>${esc(a.nome)}</strong><br>
+     <strong>Distância:</strong> ${km(distancia)}<br>
+     <strong>Tempo estimado:</strong> ${formatarTempo(tempo)}<br>
+     <em style="font-size:11px">${esc(AVISO_OFICIAL)}</em>`);
+  mapa.fitBounds(linhaVoo.getBounds(), { padding: [60, 60], maxZoom: 11 });
 
   const resultado = document.getElementById('resultado');
   resultado.innerHTML = `
-    <div class="linha"><span>Trecho</span><span class="valor">${esc(origem.codigo_oaci)} → ${esc(destino.codigo_oaci)}</span></div>
-    <div class="linha"><span>Aeronave</span><span class="valor">${esc(nomeAeronave)}</span></div>
-    <div class="linha"><span>Distância</span><span class="valor">${Math.round(distancia).toLocaleString('pt-BR')} km</span></div>
+    <div class="linha"><span>Trecho</span><span class="valor">${esc(rotuloCurto(origem))} → ${esc(rotuloCurto(destino))}</span></div>
+    <div class="linha"><span>Aeronave</span><span class="valor">${esc(a.nome)}</span></div>
+    <div class="linha"><span>Distância</span><span class="valor">${km(distancia)}</span></div>
     <div class="linha"><span>Tempo estimado</span><span class="valor">${formatarTempo(tempo)}</span></div>
-    ${avisos}`;
+    ${avisos.map(av => `<div class="aviso-trecho ${av.nivel}"><i class="fas fa-triangle-exclamation"></i> ${esc(av.texto)}</div>`).join('')}
+    <div class="aviso-resultado"><i class="fas fa-circle-info"></i> ${esc(AVISO_OFICIAL)}</div>`;
   resultado.style.display = 'block';
   document.getElementById('exportar-pdf').disabled = false;
 }
 
 /* ------------------------------ Exportar PDF --------------------------- */
+
 
 // Projeção Web Mercator (pixels no "mundo" de um nível de zoom)
 function projetar(lat, lon, zoom) {
@@ -552,7 +948,7 @@ function carregarImagem(url, tempoLimite = 10000) {
 async function renderizarMapa(origem, destino, largura, altura) {
   const margem = 0.18; // folga ao redor do trajeto
   let zoom = 3;
-  for (let z = 13; z >= 3; z--) {
+  for (let z = 15; z >= 3; z--) {
     const a = projetar(origem.latitude, origem.longitude, z);
     const b = projetar(destino.latitude, destino.longitude, z);
     if (Math.abs(a.x - b.x) <= largura * (1 - 2 * margem) && Math.abs(a.y - b.y) <= altura * (1 - 2 * margem)) {
@@ -618,8 +1014,8 @@ async function renderizarMapa(origem, destino, largura, altura) {
     ctx.fillStyle = cor; ctx.textBaseline = 'middle';
     ctx.fillText(texto, lx + 8, ly + 19);
   };
-  desenharPonto(o, COR_ORIGEM, `${origem.codigo_oaci} (origem)`);
-  desenharPonto(d, COR_DESTINO, `${destino.codigo_oaci} (destino)`);
+  desenharPonto(o, COR_ORIGEM, `${ehPonto(origem) ? 'Origem' : `${origem.codigo_oaci} (origem)`}`);
+  desenharPonto(d, COR_DESTINO, `${ehPonto(destino) ? 'Destino' : `${destino.codigo_oaci} (destino)`}`);
 
   // Atribuição obrigatória do OpenStreetMap
   const credito = '© OpenStreetMap contributors';
@@ -633,6 +1029,7 @@ async function renderizarMapa(origem, destino, largura, altura) {
   return { canvas, faltando, total: tiles.length };
 }
 
+
 async function exportarPDF() {
   if (!estado.trajeto) {
     showError('Calcule o trajeto antes de exportar o PDF.');
@@ -645,7 +1042,7 @@ async function exportarPDF() {
 
   showLoading('Gerando PDF...');
   try {
-    const { aeronave, origem, destino, distancia, tempo } = estado.trajeto;
+    const { modo, aeronave, parametros, fonte, origem, destino, distancia, tempo, avisos } = estado.trajeto;
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const W = pdf.internal.pageSize.getWidth();   // 297
@@ -653,73 +1050,117 @@ async function exportarPDF() {
 
     // Cabeçalho
     pdf.setFillColor(0, 64, 128);
-    pdf.rect(0, 0, W, 20, 'F');
+    pdf.rect(0, 0, W, 18, 'F');
     pdf.setTextColor(255, 255, 255);
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(16);
-    pdf.text('Estimativa de Tempo de Voo', 10, 12.5);
+    pdf.setFontSize(15);
+    pdf.text(`Estimativa de Tempo de Voo – ${modo === 'heli' ? 'Helicóptero' : 'Avião'}`, 10, 11.5);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
     const agora = new Date();
     pdf.text(`Gerado em ${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
-      W - 10, 12.5, { align: 'right' });
+      W - 10, 11.5, { align: 'right' });
+
+    // Faixa de aviso
+    pdf.setFillColor(255, 243, 205);
+    pdf.rect(0, 18, W, 7, 'F');
+    pdf.setTextColor(133, 77, 14);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9);
+    pdf.text(`ATENÇÃO: ${AVISO_OFICIAL.toUpperCase()}`, W / 2, 22.6, { align: 'center' });
 
     // Painel de dados (coluna esquerda)
-    const xE = 10, larguraE = 78;
-    let y = 30;
+    const xE = 10, larguraE = 80;
+    let y = 32;
     const bloco = (titulo, linhas, cor = [0, 64, 128]) => {
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(9);
+      pdf.setFontSize(8.5);
       pdf.setTextColor(...cor);
       pdf.text(titulo.toUpperCase(), xE, y);
-      y += 5;
+      y += 4.5;
       pdf.setTextColor(33, 37, 41);
       linhas.forEach(([texto, negrito, tamanho]) => {
+        if (!texto) return;
         pdf.setFont('helvetica', negrito ? 'bold' : 'normal');
-        pdf.setFontSize(tamanho || 10);
+        pdf.setFontSize(tamanho || 9.5);
         const partes = pdf.splitTextToSize(String(texto), larguraE);
         pdf.text(partes, xE, y);
-        y += partes.length * ((tamanho || 10) * 0.42) + 1;
+        y += partes.length * ((tamanho || 9.5) * 0.42) + 0.8;
       });
-      y += 4;
+      y += 3;
     };
 
-    const descreverAero = a => [
-      [`${a.codigo_oaci} – ${a.nome}`, true, 11],
-      [`${a.municipio}/${a.uf_sigla}`],
-      [`${a.latitude_gms} ${a.longitude_gms}`.trim(), false, 9],
-      ...(a.situacao === 'Interditado' ? [['Situação: INTERDITADO', true, 9]] : [])
-    ];
+    const descrever = p => (ehPonto(p)
+      ? [
+        [p.nome, true, 10.5],
+        [coordenadasTexto(p), false, 9],
+        [`Decimal: ${coordenadasDecimais(p)}`, false, 8.5],
+        [p.referencia ? `Referência: ${textoReferencia(p)}` : '', false, 8.5]
+      ]
+      : [
+        [`${p.codigo_oaci} – ${p.nome}`, true, 10.5],
+        [`${p.municipio}/${p.uf_sigla}`],
+        [coordenadasTexto(p), false, 8.5],
+        [p.situacao === 'Interditado' ? 'Situação: INTERDITADO' : '', true, 8.5]
+      ]);
 
-    bloco('Aeronave', [[aeronave, true, 11]]);
-    bloco('Origem', descreverAero(origem), [26, 127, 55]);
-    bloco('Destino', descreverAero(destino), [198, 40, 40]);
+    bloco('Aeronave', [[aeronave, true, 10.5]]);
+    bloco('Origem', descrever(origem), [26, 127, 55]);
+    bloco('Destino', descrever(destino), [198, 40, 40]);
 
     // Destaques
     pdf.setDrawColor(206, 212, 218);
     pdf.setFillColor(244, 244, 244);
-    pdf.roundedRect(xE, y - 2, larguraE, 26, 2, 2, 'FD');
+    pdf.roundedRect(xE, y - 2, larguraE, 22, 2, 2, 'FD');
     pdf.setTextColor(92, 99, 106);
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.text('Distância', xE + 4, y + 5);
-    pdf.text('Tempo estimado', xE + larguraE / 2 + 2, y + 5);
+    pdf.setFontSize(8.5);
+    pdf.text('Distância', xE + 4, y + 4);
+    pdf.text('Tempo estimado', xE + larguraE / 2 + 2, y + 4);
     pdf.setTextColor(33, 37, 41);
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(16);
-    pdf.text(`${Math.round(distancia).toLocaleString('pt-BR')} km`, xE + 4, y + 15);
-    pdf.text(formatarTempo(tempo), xE + larguraE / 2 + 2, y + 15);
-    y += 32;
+    pdf.setFontSize(15);
+    pdf.text(km(distancia), xE + 4, y + 13);
+    pdf.text(formatarTempo(tempo), xE + larguraE / 2 + 2, y + 13);
+    y += 26;
+
+    // Avisos do trecho
+    avisos.forEach(av => {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(av.nivel === 'alerta' ? 176 : 133, av.nivel === 'alerta' ? 0 : 77, av.nivel === 'alerta' ? 32 : 14);
+      const partes = pdf.splitTextToSize(`! ${av.texto}`, larguraE);
+      pdf.text(partes, xE, y);
+      y += partes.length * 3.6 + 2;
+    });
+
+    // Parâmetros
+    y += 1;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(0, 64, 128);
+    pdf.text('PARÂMETROS DO CÁLCULO', xE, y);
+    y += 4.5;
+    pdf.setFontSize(8.5);
+    parametros.forEach(([k, v]) => {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setTextColor(92, 99, 106);
+      pdf.text(k, xE, y);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setTextColor(33, 37, 41);
+      pdf.text(String(v), xE + larguraE, y, { align: 'right' });
+      y += 4;
+    });
+    y += 1.5;
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.5);
     pdf.setTextColor(92, 99, 106);
-    const nota = 'Distância em linha reta (ortodrômica) entre os aeródromos. O tempo considera trechos de subida e descida '
-      + 'com velocidade média menor e o restante em velocidade de cruzeiro; é uma estimativa e não substitui o planejamento oficial do voo.';
+    const nota = `${formulaTexto()} Distância em linha reta (ortodrômica). ${fonte}`;
     pdf.text(pdf.splitTextToSize(nota, larguraE), xE, y);
 
     // Mapa (coluna direita)
-    const xM = 95, yM = 26, wM = W - xM - 10, hM = H - yM - 18;
+    const xM = 96, yM = 30, wM = W - xM - 10, hM = H - yM - 16;
     const pxPorMm = 8; // ~200 dpi
     let infoMapa = null;
     try {
@@ -741,11 +1182,11 @@ async function exportarPDF() {
     pdf.setFontSize(7.5);
     pdf.setTextColor(92, 99, 106);
     pdf.setFont('helvetica', 'normal');
-    const fonte = `Fonte: ANAC – Dados cadastrais de aeródromos públicos${estado.dataAtualizacao ? ` (dados de ${estado.dataAtualizacao})` : ''}. `
-      + 'Mapa: © OpenStreetMap contributors.';
-    pdf.text(fonte, 10, H - 8);
+    const rodape = `Fonte: ANAC – Dados cadastrais de aeródromos públicos${estado.dataAtualizacao ? ` (dados de ${estado.dataAtualizacao})` : ''}. `
+      + `Mapa: © OpenStreetMap contributors. ${AVISO_OFICIAL}`;
+    pdf.text(rodape, 10, H - 7);
 
-    pdf.save(`plano_voo_${origem.codigo_oaci}_${destino.codigo_oaci}.pdf`);
+    pdf.save(`plano_voo_${codigoArquivo(origem)}_${codigoArquivo(destino)}.pdf`);
 
     if (!infoMapa) {
       showError('PDF gerado, mas sem a imagem do mapa (falha ao baixar o mapa de fundo).');
@@ -782,11 +1223,19 @@ document.addEventListener('DOMContentLoaded', () => {
     try { localStorage.setItem('tema', novo); } catch (e) { /* ignora */ }
   });
 
-  document.getElementById('aeronave').addEventListener('change', e => {
-    document.getElementById('custom-speed-input').style.display = e.target.value === 'custom' ? 'block' : 'none';
+  document.body.dataset.modo = estado.modo;
+  document.querySelectorAll('#seletor-modo button').forEach(b => {
+    b.addEventListener('click', () => definirModo(b.dataset.modo));
+  });
+  preencherAeronaves();
+
+  document.getElementById('aeronave').addEventListener('change', () => {
+    atualizarCamposPersonalizados();
     aoMudarSelecao();
   });
-  document.getElementById('velocidade-personalizada').addEventListener('input', aoMudarSelecao);
+  ['velocidade-personalizada', 'acrescimo-personalizado', 'alcance-personalizado'].forEach(id => {
+    document.getElementById(id).addEventListener('input', aoMudarSelecao);
+  });
   document.getElementById('calcular').addEventListener('click', () => {
     calcularTrajeto();
     // No celular o mapa fica abaixo do formulário: rola até ele para mostrar a rota

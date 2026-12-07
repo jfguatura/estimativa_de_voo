@@ -187,6 +187,7 @@ body {
 /* Choices.js */
 .choices { margin-bottom: 0; font-size: 0.9rem; }
 .choices__inner {
+  box-sizing: border-box;
   background: var(--surface);
   border-color: var(--border-color);
   min-height: 38px;

@@ -33,6 +33,7 @@ const estado = {
   porMunicipio: new Map(),   // chave "MUNICÍPIO|UF" -> [aeroportos]
   municipios: [],            // [{value, label}]
   dataAtualizacao: null,     // texto dd/mm/aaaa
+  pistas: {},                // CIAD -> [pistas] (cadastro ANAC de mai/2025)
   origem: null,
   destino: null,
   trajeto: null
@@ -154,6 +155,10 @@ async function carregarDadosAeroportos() {
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
 
     estado.dataAtualizacao = await carregarDataAtualizacao(response);
+    try {
+      const rp = await fetch('pistas_2025.json');
+      if (rp.ok) estado.pistas = (await rp.json()).pistas || {};
+    } catch (e) { /* sem dados de pista: o popup apenas omite a seção */ }
     document.getElementById('data-atualizacao').innerHTML =
       `<i class="fas fa-calendar-alt"></i> Dados atualizados em: ${esc(estado.dataAtualizacao || 'não disponível')}`;
 
@@ -182,30 +187,82 @@ function iconeSelecao(tipo) {
   });
 }
 
-function gerarPopup(aero) {
-  const linhas = [
-    ['Município', `${aero.municipio}/${aero.uf_sigla}`],
-    ['Município servido', aero.municipio_servido && `${aero.municipio_servido}/${siglaUF(aero.uf_servido)}`],
-    ['CIAD', aero.ciad],
-    ['Coordenadas', aero.latitude_gms && `${aero.latitude_gms} ${aero.longitude_gms}`],
-    ['Altitude', aero.altitude != null && aero.altitude !== '' ? `${aero.altitude} m` : ''],
-    ['Operação diurna', aero.operacao_diurna],
-    ['Operação noturna', aero.operacao_noturna],
-    ['Validade do registro', aero.validade_registro]
-  ].filter(([, v]) => v);
+function numeroBR(valor, casas = 0) {
+  if (valor === null || valor === undefined || valor === '') return '';
+  const n = typeof valor === 'number' ? valor : parseFloat(String(valor).replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }) : String(valor);
+}
 
-  const detalhes = linhas.map(([k, v]) => `<strong>${esc(k)}:</strong> ${esc(v)}`).join('<br>');
-  const portaria = aero.link_portaria
-    ? `<br><strong>Portaria:</strong> <a href="${esc(aero.link_portaria)}" target="_blank" rel="noopener">${esc(aero.portaria_registro || 'abrir')}</a>`
+function linhaInfo(rotulo, valor) {
+  return valor ? `<tr><th>${esc(rotulo)}</th><td>${valor}</td></tr>` : '';
+}
+
+function secaoInfo(icone, titulo, conteudo) {
+  return conteudo.trim()
+    ? `<div class="secao"><div class="secao-titulo"><i class="fas ${icone}"></i> ${esc(titulo)}</div>${conteudo}</div>`
     : '';
-  const aviso = aero.situacao === 'Interditado' ? '<div class="aviso">⚠ Aeródromo interditado</div>' : '';
+}
+
+function gerarPopup(aero) {
+  const situacao = aero.situacao
+    ? `<span class="selo ${aero.situacao === 'Interditado' ? 'selo-alerta' : 'selo-ok'}">${esc(aero.situacao)}</span>`
+    : '';
+
+  const localizacao = '<table>'
+    + linhaInfo('Município', esc(`${aero.municipio}/${aero.uf_sigla}`))
+    + linhaInfo('Município servido', aero.municipio_servido && esc(`${aero.municipio_servido}/${siglaUF(aero.uf_servido)}`))
+    + linhaInfo('Latitude', aero.latitude_gms && `${esc(aero.latitude_gms)} <span class="dec">(${numeroBR(aero.latitude, 5)})</span>`)
+    + linhaInfo('Longitude', aero.longitude_gms && `${esc(aero.longitude_gms)} <span class="dec">(${numeroBR(aero.longitude, 5)})</span>`)
+    + linhaInfo('Altitude', aero.altitude !== null && aero.altitude !== '' && aero.altitude !== undefined ? `${numeroBR(aero.altitude)} m` : '')
+    + '</table>';
+
+  const operacao = '<table>'
+    + linhaInfo('Diurna', esc(aero.operacao_diurna))
+    + linhaInfo('Noturna', esc(aero.operacao_noturna))
+    + '</table>';
+
+  const pistas = (estado.pistas && estado.pistas[aero.ciad]) || [];
+  const tabelaPistas = pistas.length
+    ? `<table class="tabela-pistas">
+         <thead><tr><th>Pista</th><th>Compr.</th><th>Larg.</th><th>Piso</th></tr></thead>
+         <tbody>${pistas.map(p => `
+           <tr>
+             <td><strong>${esc(p.designacao || '–')}</strong></td>
+             <td>${p.comprimento ? `${numeroBR(p.comprimento)} m` : '–'}</td>
+             <td>${p.largura ? `${numeroBR(p.largura)} m` : '–'}</td>
+             <td>${esc(p.superficie || '–')}</td>
+           </tr>
+           ${p.resistencia ? `<tr class="resist"><td colspan="4">Resistência: ${esc(p.resistencia.replace(/\s+/g, ' '))}</td></tr>` : ''}`).join('')}
+         </tbody>
+       </table>
+       <div class="nota">Dados de pista do cadastro ANAC de mai/2025; o arquivo atual da ANAC não traz mais essas informações.</div>`
+    : '';
+
+  const portaria = aero.link_portaria
+    ? `<a href="${esc(aero.link_portaria)}" target="_blank" rel="noopener">${esc(aero.portaria_registro || 'abrir')} <i class="fas fa-up-right-from-square"></i></a>`
+    : esc(aero.portaria_registro);
+  const registro = '<table>'
+    + linhaInfo('CIAD', esc(aero.ciad))
+    + linhaInfo('Situação', esc(aero.situacao))
+    + linhaInfo('Validade', esc(aero.validade_registro))
+    + linhaInfo('Portaria', portaria)
+    + '</table>';
 
   return `
     <div class="popup-aero">
-      <div class="titulo">${esc(aero.nome)}</div>
-      <div class="sub">${esc(aero.codigo_oaci)} · ${esc(aero.municipio)}/${esc(aero.uf_sigla)}</div>
-      ${aviso}
-      <details><summary>Mais informações</summary>${detalhes}${portaria}</details>
+      <div class="cabecalho">
+        <div class="titulo">${esc(aero.nome)}</div>
+        <div class="sub"><span class="oaci">${esc(aero.codigo_oaci)}</span> ${esc(aero.municipio)}/${esc(aero.uf_sigla)} ${situacao}</div>
+      </div>
+      <details>
+        <summary>Mais informações</summary>
+        <div class="detalhes">
+          ${secaoInfo('fa-location-dot', 'Localização', localizacao)}
+          ${secaoInfo('fa-road', 'Pistas', tabelaPistas)}
+          ${secaoInfo('fa-sun', 'Operação', operacao.replace(/<\/?table>/g, '') ? operacao : '')}
+          ${secaoInfo('fa-file-lines', 'Registro', registro)}
+        </div>
+      </details>
       <div class="popup-botoes">
         <button type="button" class="b-origem" data-definir="origem" data-ciad="${esc(aero.ciad)}">Definir como origem</button>
         <button type="button" class="b-destino" data-definir="destino" data-ciad="${esc(aero.ciad)}">Definir como destino</button>
@@ -223,7 +280,7 @@ function inicializarMapa() {
   cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45 });
   for (const aero of estado.aeroportos) {
     L.marker([aero.latitude, aero.longitude], { icon: iconeAeroporto(aero), title: `${aero.codigo_oaci} – ${aero.nome}` })
-      .bindPopup(() => gerarPopup(aero))
+      .bindPopup(() => gerarPopup(aero), { maxWidth: 340, minWidth: 280 })
       .addTo(cluster);
   }
   mapa.addLayer(cluster);
@@ -251,7 +308,7 @@ function atualizarMarcadoresSelecao() {
     const aero = estado[tipo];
     if (!aero) continue;
     L.marker([aero.latitude, aero.longitude], { icon: iconeSelecao(tipo), zIndexOffset: 1000, title: `${tipo === 'origem' ? 'Origem' : 'Destino'}: ${aero.nome}` })
-      .bindPopup(() => gerarPopup(aero))
+      .bindPopup(() => gerarPopup(aero), { maxWidth: 340, minWidth: 280 })
       .addTo(camadaSelecao);
   }
 }

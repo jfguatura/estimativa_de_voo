@@ -15,39 +15,75 @@
 <body>
   <div class="container">
     <div class="left-panel">
-      <h1><i class="fas fa-plane"></i> Estimativa de Tempo de Voo</h1>
+      <h1><i id="titulo-icone" class="fas fa-plane"></i> Estimativa de Tempo de Voo</h1>
       <h2><i class="fas fa-database"></i> Fonte: Dados cadastrais de aeródromos públicos, ANAC</h2>
       <p id="data-atualizacao"><i class="fas fa-calendar-alt"></i> Data de atualização: carregando...</p>
 
+      <div class="aviso-oficial">
+        <i class="fas fa-triangle-exclamation"></i>
+        <span><strong>Estimativa para planejamento.</strong> Não substitui o plano de voo oficial.</span>
+      </div>
+
       <div id="alert-message" class="alert" role="status"></div>
+
+      <div id="seletor-modo" class="seletor-modo" role="group" aria-label="Tipo de aeronave">
+        <button type="button" data-modo="aviao" class="ativo" aria-pressed="true"><i class="fas fa-plane"></i> Avião</button>
+        <button type="button" data-modo="heli" aria-pressed="false"><i class="fas fa-helicopter"></i> Helicóptero</button>
+      </div>
 
       <div class="dica">
         <i class="fas fa-hand-pointer"></i>
-        Preencha os campos abaixo <strong>ou</strong> clique num aeroporto no mapa e escolha
-        <span class="tag tag-origem">Origem</span> ou <span class="tag tag-destino">Destino</span>.
+        <span id="dica-texto">Preencha os campos abaixo <strong>ou</strong> clique num aeroporto no mapa e escolha
+        <span class="tag tag-origem">Origem</span> ou <span class="tag tag-destino">Destino</span>.</span>
       </div>
 
       <div class="form-group">
         <label for="aeronave"><i class="fas fa-plane-up"></i> Aeronave</label>
-        <select id="aeronave">
-          <option value="" disabled selected>Selecione uma aeronave...</option>
-          <option value="vc1">VC-1 (Airbus A319)</option>
-          <option value="vc2">VC-2 (Embraer E-190)</option>
-          <option value="kc30">KC-30 (Airbus A330)</option>
-          <option value="custom">Personalizado</option>
-        </select>
+        <select id="aeronave"></select>
         <div id="custom-speed-input" style="display: none;">
           <label for="velocidade-personalizada"><i class="fas fa-tachometer-alt"></i> Velocidade de cruzeiro (km/h)</label>
-          <input type="number" id="velocidade-personalizada" min="100" step="10" placeholder="Ex.: 800">
+          <input type="number" id="velocidade-personalizada" min="50" step="10" placeholder="Ex.: 800">
+          <div class="so-heli-custom" style="display: none;">
+            <label for="acrescimo-personalizado"><i class="fas fa-stopwatch"></i> Acréscimo de partida, decolagem e pouso (min)</label>
+            <input type="number" id="acrescimo-personalizado" min="0" step="1" placeholder="Padrão: 5">
+            <label for="alcance-personalizado"><i class="fas fa-gas-pump"></i> Alcance (km), opcional</label>
+            <input type="number" id="alcance-personalizado" min="0" step="10" placeholder="Para o aviso de reabastecimento">
+          </div>
         </div>
+        <div id="parametros" class="parametros" hidden></div>
       </div>
 
       <div class="form-group grupo-origem">
         <div class="grupo-titulo"><i class="fas fa-plane-departure"></i> Origem</div>
-        <label for="municipio-origem">Município</label>
-        <select id="municipio-origem"></select>
-        <label for="aeroporto-origem">Aeroporto</label>
-        <select id="aeroporto-origem"></select>
+        <div class="abas so-heli" data-lado="origem" role="tablist">
+          <button type="button" data-aba="aeroporto" class="ativa" role="tab" aria-selected="true"><i class="fas fa-tower-broadcast"></i> Aeródromo</button>
+          <button type="button" data-aba="mapa" role="tab" aria-selected="false"><i class="fas fa-map-pin"></i> Mapa</button>
+          <button type="button" data-aba="coord" role="tab" aria-selected="false"><i class="fas fa-location-crosshairs"></i> Coordenadas</button>
+        </div>
+        <div class="painel-aba" data-lado="origem" data-aba="aeroporto">
+          <label for="municipio-origem">Município</label>
+          <select id="municipio-origem"></select>
+          <label for="aeroporto-origem">Aeroporto</label>
+          <select id="aeroporto-origem"></select>
+        </div>
+        <div class="painel-aba" data-lado="origem" data-aba="mapa" hidden>
+          <p class="instrucao">Clique em qualquer lugar do mapa e escolha <strong>Definir como origem</strong>.</p>
+        </div>
+        <div class="painel-aba" data-lado="origem" data-aba="coord" hidden>
+          <div class="coord-linha">
+            <div>
+              <label for="lat-origem">Latitude</label>
+              <input type="text" id="lat-origem" inputmode="text" autocomplete="off" placeholder="-15,7939 ou 15°47'38&quot;S">
+            </div>
+            <div>
+              <label for="lon-origem">Longitude</label>
+              <input type="text" id="lon-origem" inputmode="text" autocomplete="off" placeholder="-47,8828 ou 047°52'58&quot;W">
+            </div>
+          </div>
+          <button type="button" id="aplicar-origem" class="btn btn-outline btn-pequeno"><i class="fas fa-check"></i> Usar estas coordenadas</button>
+          <p class="instrucao">Aceita decimal ou graus, minutos e segundos. Sul e oeste: sinal negativo ou letras S e W/O.</p>
+        </div>
+        <div id="ponto-info-origem" class="ponto-info" hidden></div>
       </div>
 
       <button id="inverter" class="btn btn-link" type="button" title="Inverter origem e destino">
@@ -56,10 +92,35 @@
 
       <div class="form-group grupo-destino">
         <div class="grupo-titulo"><i class="fas fa-plane-arrival"></i> Destino</div>
-        <label for="municipio-destino">Município</label>
-        <select id="municipio-destino"></select>
-        <label for="aeroporto-destino">Aeroporto</label>
-        <select id="aeroporto-destino"></select>
+        <div class="abas so-heli" data-lado="destino" role="tablist">
+          <button type="button" data-aba="aeroporto" class="ativa" role="tab" aria-selected="true"><i class="fas fa-tower-broadcast"></i> Aeródromo</button>
+          <button type="button" data-aba="mapa" role="tab" aria-selected="false"><i class="fas fa-map-pin"></i> Mapa</button>
+          <button type="button" data-aba="coord" role="tab" aria-selected="false"><i class="fas fa-location-crosshairs"></i> Coordenadas</button>
+        </div>
+        <div class="painel-aba" data-lado="destino" data-aba="aeroporto">
+          <label for="municipio-destino">Município</label>
+          <select id="municipio-destino"></select>
+          <label for="aeroporto-destino">Aeroporto</label>
+          <select id="aeroporto-destino"></select>
+        </div>
+        <div class="painel-aba" data-lado="destino" data-aba="mapa" hidden>
+          <p class="instrucao">Clique em qualquer lugar do mapa e escolha <strong>Definir como destino</strong>.</p>
+        </div>
+        <div class="painel-aba" data-lado="destino" data-aba="coord" hidden>
+          <div class="coord-linha">
+            <div>
+              <label for="lat-destino">Latitude</label>
+              <input type="text" id="lat-destino" inputmode="text" autocomplete="off" placeholder="-15,7939 ou 15°47'38&quot;S">
+            </div>
+            <div>
+              <label for="lon-destino">Longitude</label>
+              <input type="text" id="lon-destino" inputmode="text" autocomplete="off" placeholder="-47,8828 ou 047°52'58&quot;W">
+            </div>
+          </div>
+          <button type="button" id="aplicar-destino" class="btn btn-outline btn-pequeno"><i class="fas fa-check"></i> Usar estas coordenadas</button>
+          <p class="instrucao">Aceita decimal ou graus, minutos e segundos. Sul e oeste: sinal negativo ou letras S e W/O.</p>
+        </div>
+        <div id="ponto-info-destino" class="ponto-info" hidden></div>
       </div>
 
       <button id="calcular" class="btn btn-primary" type="button">

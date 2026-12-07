@@ -791,7 +791,7 @@ document.addEventListener('DOMContentLoaded', () => {
     calcularTrajeto();
     // No celular o mapa fica abaixo do formulário: rola até ele para mostrar a rota
     if (estado.trajeto && window.matchMedia('(max-width: 767px)').matches) {
-      document.getElementById('map').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('map').scrollIntoView({ block: 'start' });
     }
   });
   document.getElementById('inverter').addEventListener('click', inverterOrigemDestino);

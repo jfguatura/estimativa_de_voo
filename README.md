@@ -10,23 +10,23 @@ Todos os parâmetros ficam no início do `script.js` (`AVIOES`, `HELICOPTEROS`, 
 
 ## Aviões (origem e destino em aeródromos)
 
-O voo é dividido em 3 partes:
-- Subida (até atingir a altitude de cruzeiro): distância fixa, velocidade média menor
-- Cruzeiro: distância variável, velocidade de cruzeiro
-- Descida: distância fixa, velocidade média menor
+Os mesmos parâmetros são usados no app Guaereo (https://flight-tracker.streamlit.app/).
 
-Fórmula, com distância total D:
-- D(s) + D(d): distância de subida + descida (km)
-- V(sd): velocidade média na subida e na descida
-- V(c): velocidade de cruzeiro
-- Distância de cruzeiro: D(c) = D − D(s) − D(d)
-- Tempo total: T = [D(s) + D(d)] / V(sd) + D(c) / V(c)
+Perfil de voo em 3 fases, sobre a distância em linha reta (haversine) acrescida de um **fator de rota de 5%** (rotas aéreas, vento e controle de tráfego):
+- Subida: tempo = altitude de cruzeiro ÷ razão média de subida; distância = tempo × velocidade média de subida
+- Descida: tempo = altitude de cruzeiro ÷ razão média de descida; distância = tempo × velocidade média de descida
+- Cruzeiro: distância restante ÷ velocidade de cruzeiro
+- Trechos curtos (sem cruzeiro): subida e descida reduzidas proporcionalmente à distância
 
-| Aeronave | Subida + descida | V(sd) | V(c) |
-|---|---|---|---|
-| VC-1 (Airbus A319) | 314 km | 537 km/h | 833 km/h |
-| VC-2 (Embraer E-190) | 268 km | 537 km/h | 852 km/h |
-| KC-30 (Airbus A330) | 362 km | 546 km/h | 870 km/h |
+O resultado é tempo em voo (decolagem ao pouso), sem táxi.
+
+| Aeronave | Altitude | Subida | Cruzeiro | Descida |
+|---|---|---|---|---|
+| VC-1 (Airbus A319) | 35.000 ft | 1.500 ft/min a 500 km/h (~23 min) | 830 km/h | 1.800 ft/min a 600 km/h (~19 min) |
+| VC-2 (Embraer E-190) | 37.000 ft | 2.200 ft/min a 480 km/h (~17 min) | 829 km/h | 1.800 ft/min a 580 km/h (~21 min) |
+| KC-30 (Airbus A330) | 41.000 ft | 2.000 ft/min a 550 km/h (~21 min) | 870 km/h | 2.000 ft/min a 650 km/h (~21 min) |
+
+Fontes: cruzeiro Mach 0,78 da família A320 (~830 km/h); cruzeiro normal do E190 Mach 0,78 (~829 km/h) e 16 min até o FL350 (ficha técnica Embraer); cruzeiro do A330-200 Mach 0,82 (~870 km/h, Airbus); perfil de subida do A319 (SKYbrary). Velocidades médias de subida e descida, razões de descida e os valores do KC-30: estimativas da ferramenta, a confirmar com o operador.
 
 ## Helicópteros (aeródromo, ponto no mapa ou coordenadas)
 

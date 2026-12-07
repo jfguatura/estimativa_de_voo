@@ -357,6 +357,23 @@ function inverterOrigemDestino() {
   aoMudarSelecao();
 }
 
+// Volta a página ao estado inicial: aeronave, origem, destino, rota e enquadramento do mapa
+function limparTudo() {
+  estado.origem = null;
+  estado.destino = null;
+  const selAeronave = document.getElementById('aeronave');
+  selAeronave.value = '';
+  document.getElementById('velocidade-personalizada').value = '';
+  document.getElementById('custom-speed-input').style.display = 'none';
+  sincronizarCampos('origem');
+  sincronizarCampos('destino');
+  limparTrajeto();
+  atualizarMarcadoresSelecao();
+  mapa.closePopup();
+  mapa.fitBounds(cluster.getBounds(), { padding: [20, 20] });
+  showMessage('Trajeto limpo. Selecione uma nova origem e destino.', 'info');
+}
+
 /* -------------------------------- Cálculo ------------------------------ */
 
 function calcularDistancia(lat1, lon1, lat2, lon2) {
@@ -716,6 +733,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('calcular').addEventListener('click', calcularTrajeto);
   document.getElementById('inverter').addEventListener('click', inverterOrigemDestino);
   document.getElementById('exportar-pdf').addEventListener('click', exportarPDF);
+  document.getElementById('limpar').addEventListener('click', limparTudo);
 
   carregarDadosAeroportos();
 });

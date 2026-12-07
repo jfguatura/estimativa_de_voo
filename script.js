@@ -14,12 +14,32 @@
    Todos os parâmetros de cálculo ficam aqui e são exibidos ao usuário.
    Para atualizar com dados oficiais do operador, basta alterar estes valores. */
 
-// Aviões: subida + descida (distância fixa a velocidade média menor) + cruzeiro
+// Aviões: perfil de voo em 3 fases (os mesmos parâmetros são usados no app Guaereo).
+//   subida  : altitude de cruzeiro ÷ razão média de subida, a velocidade média de subida
+//   cruzeiro: distância restante ÷ velocidade de cruzeiro
+//   descida : altitude de cruzeiro ÷ razão média de descida, a velocidade média de descida
+// A distância é a ortodrômica (linha reta) acrescida do fator de rota.
 const AVIOES = {
-  vc1: { nome: 'VC-1 (Airbus A319)', subidaDescida: 314, velSubidaDescida: 537, velCruzeiro: 833 },
-  vc2: { nome: 'VC-2 (Embraer E-190)', subidaDescida: 268, velSubidaDescida: 537, velCruzeiro: 852 },
-  kc30: { nome: 'KC-30 (Airbus A330)', subidaDescida: 362, velSubidaDescida: 546, velCruzeiro: 870 }
+  vc1: {
+    nome: 'VC-1 (Airbus A319)', altitudeFt: 35000,
+    razaoSubidaFpm: 1500, velSubida: 500, velCruzeiro: 830, razaoDescidaFpm: 1800, velDescida: 600,
+    fonte: 'Cruzeiro: Mach 0,78 (~830 km/h), típico da família A320. Subida: média de 1.500 ft/min até 35.000 ft (~23 min), '
+      + 'conforme perfil de referência do A319 (SKYbrary). Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
+  },
+  vc2: {
+    nome: 'VC-2 (Embraer E-190)', altitudeFt: 37000,
+    razaoSubidaFpm: 2200, velSubida: 480, velCruzeiro: 829, razaoDescidaFpm: 1800, velDescida: 580,
+    fonte: 'Cruzeiro: Mach 0,78 (~829 km/h), cruzeiro normal do E190. Subida: 2.200 ft/min até 37.000 ft (~17 min), '
+      + 'compatível com os 16 min até o FL350 da ficha técnica da Embraer. Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
+  },
+  kc30: {
+    nome: 'KC-30 (Airbus A330)', altitudeFt: 41000,
+    razaoSubidaFpm: 2000, velSubida: 550, velCruzeiro: 870, razaoDescidaFpm: 2000, velDescida: 650,
+    fonte: 'Cruzeiro: Mach 0,82 (~870 km/h), cruzeiro do A330-200 (Airbus). Altitude, razões e velocidades de subida e descida: '
+      + 'estimativas da ferramenta, a confirmar.'
+  }
 };
+const AVIAO_FATOR_ROTA = 1.05;   // +5% na distância: rotas aéreas, vento e controle de tráfego
 
 // Helicópteros: acréscimo fixo (partida, decolagem, aproximação e pouso) + cruzeiro.
 // Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.
@@ -693,20 +713,27 @@ function listaParametros(a) {
     if (a.autonomia) linhas.push(['Autonomia de catálogo', a.autonomia]);
     return linhas;
   }
+  const fator = ['Fator de rota', `+${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% na distância`];
   if (a.personalizado) {
     return [['Velocidade de cruzeiro', Number.isFinite(a.velCruzeiro) ? `${a.velCruzeiro.toLocaleString('pt-BR')} km/h` : '—'],
-      ['Subida e descida', 'não consideradas']];
+      ['Subida e descida', 'não consideradas'], fator];
   }
+  const n = v => v.toLocaleString('pt-BR');
+  const min = (alt, razao) => `${Math.round(alt / razao)} min`;
   return [
-    ['Subida + descida', `${km(a.subidaDescida)} a ${a.velSubidaDescida.toLocaleString('pt-BR')} km/h`],
-    ['Velocidade de cruzeiro', `${a.velCruzeiro.toLocaleString('pt-BR')} km/h`]
+    ['Altitude de cruzeiro', `${n(a.altitudeFt)} ft`],
+    ['Subida', `${n(a.razaoSubidaFpm)} ft/min a ${n(a.velSubida)} km/h (~${min(a.altitudeFt, a.razaoSubidaFpm)})`],
+    ['Cruzeiro', `${n(a.velCruzeiro)} km/h`],
+    ['Descida', `${n(a.razaoDescidaFpm)} ft/min a ${n(a.velDescida)} km/h (~${min(a.altitudeFt, a.razaoDescidaFpm)})`],
+    fator
   ];
 }
 
 function formulaTexto() {
   return estado.modo === 'heli'
     ? 'Tempo = acréscimo fixo + distância ÷ velocidade de cruzeiro.'
-    : 'Tempo = trecho de subida e descida (distância fixa a velocidade menor) + restante em velocidade de cruzeiro.';
+    : 'Tempo = subida + cruzeiro + descida, sobre a distância em linha reta acrescida do fator de rota. '
+      + 'Em trechos curtos, sem cruzeiro, subida e descida são reduzidas proporcionalmente. Tempo em voo, sem táxi.';
 }
 
 function fonteParametros(a) {
@@ -716,7 +743,7 @@ function fonteParametros(a) {
     return `${a.fonte} Valores de catálogo (peso máximo, nível do mar, atmosfera padrão, sem vento, sem reserva). `
       + `Acréscimo de ${HELI_ACRESCIMO_MIN} min e reserva de ${HELI_RESERVA_MIN} min adotados por esta ferramenta.`;
   }
-  return 'Parâmetros internos da ferramenta para cada aeronave.';
+  return `${a.fonte} Fator de rota de ${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% adotado pela ferramenta.`;
 }
 
 function renderizarParametros() {
@@ -813,14 +840,36 @@ function calcularDistancia(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Perfil de voo de avião sobre a distância em linha reta. Devolve horas e km por fase.
+function perfilAviao(a, distanciaReta) {
+  const dist = distanciaReta * AVIAO_FATOR_ROTA;
+  if (a.personalizado) {
+    const t = dist / a.velCruzeiro;
+    return { distanciaVoo: dist, subida: { km: 0, h: 0 }, cruzeiro: { km: dist, h: t }, descida: { km: 0, h: 0 }, total: t };
+  }
+  let tSub = a.altitudeFt / a.razaoSubidaFpm / 60;
+  let tDes = a.altitudeFt / a.razaoDescidaFpm / 60;
+  let dSub = a.velSubida * tSub;
+  let dDes = a.velDescida * tDes;
+  let dCru = dist - dSub - dDes;
+  if (dCru <= 0) {
+    // Trecho curto: não atinge a altitude de cruzeiro; subida e descida proporcionais
+    const p = dist / (dSub + dDes);
+    dSub *= p; dDes *= p; tSub *= p; tDes *= p; dCru = 0;
+  }
+  const tCru = dCru / a.velCruzeiro;
+  return {
+    distanciaVoo: dist,
+    subida: { km: dSub, h: tSub }, cruzeiro: { km: dCru, h: tCru }, descida: { km: dDes, h: tDes },
+    total: tSub + tCru + tDes
+  };
+}
+
 function calcularTempo(a, distancia) {
   if (estado.modo === 'heli') {
     return a.acrescimoMin / 60 + distancia / a.velCruzeiro;
   }
-  if (a.personalizado) return distancia / a.velCruzeiro;
-  // Aviões: subida + descida a velocidade média menor; restante em cruzeiro (ver README)
-  const cruzeiro = Math.max(0, distancia - a.subidaDescida);
-  return a.subidaDescida / a.velSubidaDescida + cruzeiro / a.velCruzeiro;
+  return perfilAviao(a, distancia).total;
 }
 
 // Avisos de alcance (só helicópteros): devolve [{nivel, texto}]
@@ -889,13 +938,14 @@ function calcularTrajeto() {
   const { origem, destino } = estado;
   const distancia = calcularDistancia(origem.latitude, origem.longitude, destino.latitude, destino.longitude);
   const tempo = calcularTempo(a, distancia);
+  const perfil = estado.modo === 'aviao' ? perfilAviao(a, distancia) : null;
   const avisos = avisosAlcance(a, distancia);
   [origem, destino].filter(p => !ehPonto(p) && p.situacao === 'Interditado')
     .forEach(p => avisos.push({ nivel: 'alerta', texto: `${p.codigo_oaci} consta como interditado na ANAC.` }));
 
   estado.trajeto = {
     modo: estado.modo, aeronave: a.nome, parametros: listaParametros(a), fonte: fonteParametros(a),
-    origem, destino, distancia, tempo, avisos
+    origem, destino, distancia, tempo, avisos, perfil
   };
 
   if (linhaVoo) mapa.removeLayer(linhaVoo);
@@ -912,8 +962,10 @@ function calcularTrajeto() {
   resultado.innerHTML = `
     <div class="linha"><span>Trecho</span><span class="valor">${esc(rotuloCurto(origem))} → ${esc(rotuloCurto(destino))}</span></div>
     <div class="linha"><span>Aeronave</span><span class="valor">${esc(a.nome)}</span></div>
-    <div class="linha"><span>Distância</span><span class="valor">${km(distancia)}</span></div>
+    <div class="linha"><span>Distância${perfil ? ' (linha reta)' : ''}</span><span class="valor">${km(distancia)}</span></div>
+    ${perfil ? `<div class="linha"><span>Distância com fator de rota</span><span class="valor">${km(perfil.distanciaVoo)}</span></div>` : ''}
     <div class="linha"><span>Tempo estimado</span><span class="valor">${formatarTempo(tempo)}</span></div>
+    ${perfil && !a.personalizado ? `<div class="perfil-fases">Subida ${Math.round(perfil.subida.h * 60)} min · Cruzeiro ${Math.round(perfil.cruzeiro.h * 60)} min · Descida ${Math.round(perfil.descida.h * 60)} min</div>` : ''}
     ${avisos.map(av => `<div class="aviso-trecho ${av.nivel}"><i class="fas fa-triangle-exclamation"></i> ${esc(av.texto)}</div>`).join('')}
     <div class="aviso-resultado"><i class="fas fa-circle-info"></i> ${esc(AVISO_OFICIAL)}</div>`;
   resultado.style.display = 'block';
@@ -1042,7 +1094,7 @@ async function exportarPDF() {
 
   showLoading('Gerando PDF...');
   try {
-    const { modo, aeronave, parametros, fonte, origem, destino, distancia, tempo, avisos } = estado.trajeto;
+    const { modo, aeronave, parametros, fonte, origem, destino, distancia, tempo, avisos, perfil } = estado.trajeto;
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const W = pdf.internal.pageSize.getWidth();   // 297
@@ -1115,7 +1167,7 @@ async function exportarPDF() {
     pdf.setTextColor(92, 99, 106);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8.5);
-    pdf.text('Distância', xE + 4, y + 4);
+    pdf.text(perfil ? 'Distância (linha reta)' : 'Distância', xE + 4, y + 4);
     pdf.text('Tempo estimado', xE + larguraE / 2 + 2, y + 4);
     pdf.setTextColor(33, 37, 41);
     pdf.setFont('helvetica', 'bold');
@@ -1123,6 +1175,19 @@ async function exportarPDF() {
     pdf.text(km(distancia), xE + 4, y + 13);
     pdf.text(formatarTempo(tempo), xE + larguraE / 2 + 2, y + 13);
     y += 26;
+
+    // Perfil de voo (aviões)
+    if (perfil) {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(33, 37, 41);
+      const fases = perfil.subida.h > 0
+        ? ` | Subida ${Math.round(perfil.subida.h * 60)} min, cruzeiro ${Math.round(perfil.cruzeiro.h * 60)} min, descida ${Math.round(perfil.descida.h * 60)} min`
+        : '';
+      const linhas = pdf.splitTextToSize(`Distância com fator de rota: ${km(perfil.distanciaVoo)}${fases}`, larguraE);
+      pdf.text(linhas, xE, y);
+      y += linhas.length * 3.6 + 2;
+    }
 
     // Avisos do trecho
     avisos.forEach(av => {
@@ -1156,7 +1221,7 @@ async function exportarPDF() {
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.5);
     pdf.setTextColor(92, 99, 106);
-    const nota = `${formulaTexto()} Distância em linha reta (ortodrômica). ${fonte}`;
+    const nota = `${formulaTexto()} Distância em linha reta calculada pela fórmula de haversine. ${fonte}`;
     pdf.text(pdf.splitTextToSize(nota, larguraE), xE, y);
 
     // Mapa (coluna direita)

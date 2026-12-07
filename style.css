@@ -516,3 +516,9 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   border-top: 1px dashed var(--border-color);
   padding-top: 0.4rem;
 }
+
+.perfil-fases {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 0.2rem;
+}

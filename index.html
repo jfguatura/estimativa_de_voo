@@ -5,51 +5,72 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Estimativa de Tempo de Voo</title>
   <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/choices.js@10.2.0/public/assets/styles/choices.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/choices.js/public/assets/styles/choices.min.css" />
 </head>
 <body>
-  <!-- O resto do seu HTML permanece exatamente igual -->
-  <!-- ... -->
-</body>
-</html>
   <div class="container">
     <div class="left-panel">
-      <h1>Estimativa de Tempo de Voo</h1>
-      <h2>Fonte: Dados cadastrais de aeródromos públicos, Agência Nacional de Aviação Civil - ANAC</h2>
-      <p id="data-atualizacao">Data de atualização: carregando...</p>
+      <h1><i class="fas fa-plane"></i> Estimativa de Tempo de Voo</h1>
+      <h2><i class="fas fa-database"></i> Fonte: Dados cadastrais de aeródromos públicos, ANAC</h2>
+      <p id="data-atualizacao"><i class="fas fa-calendar-alt"></i> Data de atualização: carregando...</p>
 
-      <label for="aeronave">Aeronave:</label>
-      <select id="aeronave">
-        <option value="vc1">VC-1 (Airbus A319)</option>
-        <option value="vc2">VC-2 (Embraer E-190)</option>
-        <option value="kc30">KC-30 (Airbus A330)</option>
-        <option value="custom">Personalizado</option>
-      </select>
+      <div id="alert-message" class="alert" role="status"></div>
 
-      <div id="custom-speed-input" style="display: none;">
-        <label for="velocidade-personalizada">Velocidade de cruzeiro (km/h):</label>
-        <input type="number" id="velocidade-personalizada" min="100" step="10">
+      <div class="dica">
+        <i class="fas fa-hand-pointer"></i>
+        Preencha os campos abaixo <strong>ou</strong> clique num aeroporto no mapa e escolha
+        <span class="tag tag-origem">Origem</span> ou <span class="tag tag-destino">Destino</span>.
       </div>
 
+      <div class="form-group">
+        <label for="aeronave"><i class="fas fa-plane-up"></i> Aeronave</label>
+        <select id="aeronave">
+          <option value="" disabled selected>Selecione uma aeronave...</option>
+          <option value="vc1">VC-1 (Airbus A319)</option>
+          <option value="vc2">VC-2 (Embraer E-190)</option>
+          <option value="kc30">KC-30 (Airbus A330)</option>
+          <option value="custom">Personalizado</option>
+        </select>
+        <div id="custom-speed-input" style="display: none;">
+          <label for="velocidade-personalizada"><i class="fas fa-tachometer-alt"></i> Velocidade de cruzeiro (km/h)</label>
+          <input type="number" id="velocidade-personalizada" min="100" step="10" placeholder="Ex.: 800">
+        </div>
+      </div>
 
-      <label for="municipio-origem">Município de Origem:</label>
-      <select id="municipio-origem"></select>
+      <div class="form-group grupo-origem">
+        <div class="grupo-titulo"><i class="fas fa-plane-departure"></i> Origem</div>
+        <label for="municipio-origem">Município</label>
+        <select id="municipio-origem"></select>
+        <label for="aeroporto-origem">Aeroporto</label>
+        <select id="aeroporto-origem"></select>
+      </div>
 
-      <label for="aeroporto-origem">Aeroporto de Origem:</label>
-      <select id="aeroporto-origem"></select>
+      <button id="inverter" class="btn btn-link" type="button" title="Inverter origem e destino">
+        <i class="fas fa-right-left fa-rotate-90"></i> Inverter origem e destino
+      </button>
 
-      <label for="municipio-destino">Município de Destino:</label>
-      <select id="municipio-destino"></select>
+      <div class="form-group grupo-destino">
+        <div class="grupo-titulo"><i class="fas fa-plane-arrival"></i> Destino</div>
+        <label for="municipio-destino">Município</label>
+        <select id="municipio-destino"></select>
+        <label for="aeroporto-destino">Aeroporto</label>
+        <select id="aeroporto-destino"></select>
+      </div>
 
-      <label for="aeroporto-destino">Aeroporto de Destino:</label>
-      <select id="aeroporto-destino"></select>
+      <button id="calcular" class="btn btn-primary" type="button">
+        <i class="fas fa-calculator"></i> Calcular Trajeto
+      </button>
 
-      <button id="calcular">Calcular Trajeto</button>
-      <button id="exportar-pdf">Exportar Mapa em PDF (em desenvolvimento)</button>
+      <div id="resultado" class="resultado" style="display: none;"></div>
+
+      <button id="exportar-pdf" class="btn btn-secondary" type="button" disabled>
+        <i class="fas fa-file-pdf"></i> Exportar Mapa em PDF
+      </button>
     </div>
 
     <div class="right-panel">
@@ -57,25 +78,18 @@
     </div>
   </div>
 
-  <!-- Spinner -->
   <div id="loading-spinner">
     <div></div>
+    <div id="loading-message">Carregando dados...</div>
   </div>
 
-  <div id="export-container" style="display:none;">
-    <div id="export-left-panel" class="export-panel">
-      <!-- conteúdo injetado via JS -->
-    </div>
-    <div id="export-map">
-      <!-- canvas será clonado aqui -->
-    </div>
-  </div>
+  <button class="theme-toggle" id="theme-toggle" type="button" title="Alternar tema claro/escuro">
+    <i class="fas fa-moon"></i>
+  </button>
 
-  <!-- Scripts -->
-  <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/choices.js/public/assets/scripts/choices.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/choices.js@10.2.0/public/assets/scripts/choices.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="script.js"></script>
 </body>

@@ -13,19 +13,39 @@ jobs:
 
     steps:
       - name: Clonar o repositório
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Baixar JSON da ANAC
-        run: curl -L -o AerodromosPublicos.json "https://sistemas.anac.gov.br/dadosabertos/Aerodromos/Aer%C3%B3dromos%20P%C3%BAblicos/Lista%20de%20aer%C3%B3dromos%20p%C3%BAblicos/AerodromosPublicos.json"
+        run: |
+          curl -fsSL --retry 3 --retry-delay 10 -o novo.json \
+            "https://sistemas.anac.gov.br/dadosabertos/Aerodromos/Aer%C3%B3dromos%20P%C3%BAblicos/Lista%20de%20aer%C3%B3dromos%20p%C3%BAblicos/AerodromosPublicos.json"
+
+      - name: Validar o arquivo baixado
+        # Impede que uma página de erro ou um arquivo vazio substitua os dados bons
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          with open("novo.json", encoding="utf-8-sig") as f:
+              dados = json.load(f)
+          if not isinstance(dados, list) or len(dados) < 100:
+              sys.exit(f"Arquivo inválido: {type(dados).__name__} com {len(dados) if hasattr(dados, '__len__') else '?'} registros")
+          obrigatorios = {"CIAD", "CódigoOACI", "Nome", "Município", "UF", "LatGeoPoint", "LonGeoPoint"}
+          faltando = obrigatorios - set(dados[0])
+          if faltando:
+              sys.exit(f"Campos ausentes no arquivo da ANAC: {faltando}")
+          print(f"OK: {len(dados)} aeródromos")
+          EOF
+          mv novo.json AerodromosPublicos.json
 
       - name: Commit e push se houver mudanças
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add AerodromosPublicos.json
-          if git diff --cached --quiet; then
+          if git diff --quiet -- AerodromosPublicos.json; then
             echo "Nenhuma atualização encontrada."
           else
+            echo "{\"data_atualizacao\": \"$(date -u +%Y-%m-%d)\"}" > metadados.json
+            git add AerodromosPublicos.json metadados.json
             git commit -m "Atualização mensal do AerodromosPublicos.json via GitHub Actions"
             git push origin HEAD:${{ github.ref }}
           fi

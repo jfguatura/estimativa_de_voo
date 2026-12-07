@@ -263,6 +263,7 @@ const PLACEHOLDER_AEROPORTO = 'Digite nome, código OACI ou cidade...';
 
 function criarChoices(id, placeholder) {
   return new Choices(document.getElementById(id), {
+    allowHTML: false,
     searchEnabled: true,
     shouldSort: false,
     searchResultLimit: 30,
@@ -334,7 +335,7 @@ function inicializarSeletores() {
       const aero = ciad ? estado.porCiad.get(ciad) : null;
       if (aero) {
         definirPonto(tipo, aero);
-        mapa.panTo([aero.latitude, aero.longitude]);
+        if (!estado.trajeto) mapa.panTo([aero.latitude, aero.longitude]);
       } else {
         estado[tipo] = null;
         aoMudarSelecao();

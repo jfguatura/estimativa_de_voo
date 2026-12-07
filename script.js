@@ -787,7 +787,13 @@ document.addEventListener('DOMContentLoaded', () => {
     aoMudarSelecao();
   });
   document.getElementById('velocidade-personalizada').addEventListener('input', aoMudarSelecao);
-  document.getElementById('calcular').addEventListener('click', calcularTrajeto);
+  document.getElementById('calcular').addEventListener('click', () => {
+    calcularTrajeto();
+    // No celular o mapa fica abaixo do formulário: rola até ele para mostrar a rota
+    if (estado.trajeto && window.matchMedia('(max-width: 767px)').matches) {
+      document.getElementById('map').scrollIntoView({ block: 'start' });
+    }
+  });
   document.getElementById('inverter').addEventListener('click', inverterOrigemDestino);
   document.getElementById('exportar-pdf').addEventListener('click', exportarPDF);
   document.getElementById('limpar').addEventListener('click', limparTudo);

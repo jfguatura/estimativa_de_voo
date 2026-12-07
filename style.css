@@ -48,21 +48,49 @@ body {
   background-color: var(--background-light);
   padding: 15px;
   box-sizing: border-box;
-  overflow-y: auto;
   border-right: 1px solid var(--border-color);
-  max-height: 50vh;
 }
 
 .right-panel {
-  flex: 1;
-  height: 50vh;
   position: relative;
 }
 
-@media (min-width: 992px) {
+/* Smartphone (< 768px): a página rola normalmente; formulário em cima, mapa embaixo */
+@media (max-width: 767px) {
+  body { height: auto; overflow-x: hidden; overflow-y: auto; }
+  .container { height: auto; }
+  .left-panel { border-right: none; border-bottom: 1px solid var(--border-color); }
+  .right-panel { height: 70vh; height: 70dvh; }
+  .left-panel h1 { font-size: 1.2rem; }
+  /* 16px evita o zoom automático do iPhone ao tocar num campo */
+  .left-panel select, .left-panel input, .choices, .choices__input { font-size: 16px !important; }
+  /* Mensagens flutuam na tela, visíveis mesmo com o mapa em foco */
+  .alert {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 16px;
+    z-index: 2000;
+    margin: 0;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+}
+
+/* Tablet e desktop: painel lateral + mapa em tela cheia */
+@media (min-width: 768px) {
   .container { flex-direction: row; }
-  .left-panel { width: 400px; flex-shrink: 0; max-height: 100vh; padding: 20px; }
-  .right-panel { height: 100vh; }
+  .left-panel {
+    width: 330px;
+    flex-shrink: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+  .right-panel { flex: 1; height: 100vh; height: 100dvh; }
+}
+
+@media (min-width: 992px) {
+  .left-panel { width: 400px; padding: 20px; }
 }
 
 /* Cabeçalho */
@@ -159,6 +187,7 @@ body {
 /* Choices.js */
 .choices { margin-bottom: 0; font-size: 0.9rem; }
 .choices__inner {
+  box-sizing: border-box;
   background: var(--surface);
   border-color: var(--border-color);
   min-height: 38px;
@@ -261,7 +290,7 @@ body {
 
 /* Tema */
 .theme-toggle {
-  position: fixed;
+  position: absolute;
   top: 12px;
   right: 12px;
   z-index: 1000;

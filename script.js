@@ -85,7 +85,6 @@ const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';   // usado ta
 
 const ATRIB_OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const ATRIB_ESRI = 'Tiles &copy; Esri';
-const ATRIB_CARTO = `${ATRIB_OSM} &copy; <a href="https://carto.com/attributions">CARTO</a>`;
 // Mapas base disponíveis no seletor de camadas (canto superior direito do mapa)
 const MAPAS_BASE = {
   'Padrão (OpenStreetMap)': () => L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATRIB_OSM }),
@@ -107,10 +106,18 @@ const MAPAS_BASE = {
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
       { maxZoom: 19 })
   ]),
-  'Claro': () => L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    { maxZoom: 20, subdomains: 'abcd', attribution: ATRIB_CARTO }),
-  'Escuro': () => L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    { maxZoom: 20, subdomains: 'abcd', attribution: ATRIB_CARTO }),
+  'Claro': () => L.layerGroup([
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16, attribution: `${ATRIB_ESRI} — Esri, HERE, Garmin, OpenStreetMap` }),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16 })
+  ]),
+  'Escuro': () => L.layerGroup([
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16, attribution: `${ATRIB_ESRI} — Esri, HERE, Garmin, OpenStreetMap` }),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 16 })
+  ]),
   'Humanitário (OSM)': () => L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
     { maxZoom: 19, attribution: `${ATRIB_OSM} | Estilo: Humanitarian OSM Team` })
 };
@@ -1023,20 +1030,21 @@ function atualizarCirculosAlcance() {
   const origem = estado.origem;
   const itens = [];
   if (a && origem) {
-    if (a.alcance) {
-      L.polyline(circuloGeodesico(origem.latitude, origem.longitude, a.alcance),
-        { color: '#d00000', weight: 2.5, opacity: 0.9, dashArray: '8 6', interactive: true })
-        .bindTooltip(`Alcance: ${km(a.alcance)}`, { sticky: true })
+    // Contorno escuro por baixo para a linha aparecer em qualquer mapa base
+    const desenhar = (pontos, cor, texto) => {
+      L.polyline(pontos, { color: '#000', weight: 6, opacity: 0.35, interactive: false }).addTo(camadaAlcance);
+      L.polyline(pontos, { color: cor, weight: 3.5, opacity: 1, dashArray: '10 6' })
+        .bindTooltip(texto, { sticky: true })
         .addTo(camadaAlcance);
+    };
+    if (a.alcance) {
+      desenhar(circuloGeodesico(origem.latitude, origem.longitude, a.alcance), '#e00000', `Alcance: ${km(a.alcance)}`);
       itens.push(`<div><span class="leg-linha leg-vermelha"></span> Alcance: ${km(a.alcance)}</div>`);
     }
     if (estado.modo === 'heli') {
       const raio = raioAvisoHeli(a);
       if (raio) {
-        L.polyline(circuloGeodesico(origem.latitude, origem.longitude, raio),
-          { color: '#f2c200', weight: 3, opacity: 0.95, dashArray: '8 6', interactive: true })
-          .bindTooltip(`${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}`, { sticky: true })
-          .addTo(camadaAlcance);
+        desenhar(circuloGeodesico(origem.latitude, origem.longitude, raio), '#ffd400', `${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}`);
         itens.push(`<div><span class="leg-linha leg-amarela"></span> ${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}</div>`);
       }
     }

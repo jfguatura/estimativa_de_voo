@@ -21,25 +21,35 @@
 // A distância é a ortodrômica (linha reta) acrescida do fator de rota.
 const AVIOES = {
   vc1: {
-    nome: 'VC-1 (Airbus A319)', altitudeFt: 35000,
+    nome: 'VC-1 (Airbus A319)', altitudeFt: 35000, alcance: 8500,
     razaoSubidaFpm: 1500, velSubida: 500, velCruzeiro: 830, razaoDescidaFpm: 1800, velDescida: 600,
     fonte: 'Cruzeiro: Mach 0,78 (~830 km/h), típico da família A320. Subida: média de 1.500 ft/min até 35.000 ft (~23 min), '
       + 'conforme perfil de referência do A319 (SKYbrary). Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
   },
   vc2: {
-    nome: 'VC-2 (Embraer E-190)', altitudeFt: 37000,
+    nome: 'VC-2 (Embraer E-190)', altitudeFt: 37000, alcance: 4500,
     razaoSubidaFpm: 2200, velSubida: 480, velCruzeiro: 829, razaoDescidaFpm: 1800, velDescida: 580,
     fonte: 'Cruzeiro: Mach 0,78 (~829 km/h), cruzeiro normal do E190. Subida: 2.200 ft/min até 37.000 ft (~17 min), '
       + 'compatível com os 16 min até o FL350 da ficha técnica da Embraer. Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
   },
   kc30: {
-    nome: 'KC-30 (Airbus A330)', altitudeFt: 41000,
+    nome: 'KC-30 (Airbus A330)', altitudeFt: 41000, alcance: 14500,
     razaoSubidaFpm: 2000, velSubida: 550, velCruzeiro: 870, razaoDescidaFpm: 2000, velDescida: 650,
     fonte: 'Cruzeiro: Mach 0,82 (~870 km/h), cruzeiro do A330-200 (Airbus). Altitude, razões e velocidades de subida e descida: '
       + 'estimativas da ferramenta, a confirmar.'
   }
 };
 const AVIAO_FATOR_ROTA = 1.05;   // +5% na distância: rotas aéreas, vento e controle de tráfego
+
+// Alcance de referência dos aviões (círculo vermelho no mapa), em km:
+//   VC-1: ~8.500 km "dentro das especificações de segurança" (Folha de S.Paulo, sobre o A319 presidencial)
+//   VC-2: ~4.500 km, alcance do E190 com passageiros (ficha técnica Embraer: 2.450 nm)
+//   KC-30: ~14.500 km (FAB)
+const FONTE_ALCANCE_AVIOES = 'Alcance de referência: VC-1 ~8.500 km (dentro das especificações de segurança, Folha de S.Paulo); '
+  + 'VC-2 ~4.500 km (E190, ficha técnica Embraer); KC-30 ~14.500 km (FAB).';
+
+// Helicópteros: limite de aviso de 30 minutos de voo (círculo amarelo e aviso no trajeto)
+const HELI_LIMITE_AVISO_MIN = 30;
 
 // Helicópteros: acréscimo fixo (partida, decolagem, aproximação e pouso) + cruzeiro.
 // Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.
@@ -71,7 +81,40 @@ const SIGLAS_UF = {
   'Santa Catarina': 'SC', 'São Paulo': 'SP', 'Sergipe': 'SE', 'Tocantins': 'TO'
 };
 
-const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';   // usado também no PDF
+
+const ATRIB_OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const ATRIB_ESRI = 'Tiles &copy; Esri';
+const ATRIB_CARTO = `${ATRIB_OSM} &copy; <a href="https://carto.com/attributions">CARTO</a>`;
+// Mapas base disponíveis no seletor de camadas (canto superior direito do mapa)
+const MAPAS_BASE = {
+  'Padrão (OpenStreetMap)': () => L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATRIB_OSM }),
+  'Ruas': () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 19, attribution: `${ATRIB_ESRI} — Esri, HERE, Garmin, OpenStreetMap` }),
+  'Relevo (topográfico)': () => L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    { maxZoom: 17, attribution: `${ATRIB_OSM}, SRTM | Estilo: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)` }),
+  'Relevo sombreado': () => L.layerGroup([
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 13, attribution: `${ATRIB_ESRI} — Esri` }),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19 })
+  ]),
+  'Satélite': () => L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 19, attribution: `${ATRIB_ESRI} — Esri, Maxar, Earthstar Geographics` }),
+  'Satélite com nomes': () => L.layerGroup([
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19, attribution: `${ATRIB_ESRI} — Esri, Maxar, Earthstar Geographics` }),
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19 })
+  ]),
+  'Claro': () => L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    { maxZoom: 20, subdomains: 'abcd', attribution: ATRIB_CARTO }),
+  'Escuro': () => L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    { maxZoom: 20, subdomains: 'abcd', attribution: ATRIB_CARTO }),
+  'Humanitário (OSM)': () => L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    { maxZoom: 19, attribution: `${ATRIB_OSM} | Estilo: Humanitarian OSM Team` })
+};
+const MAPA_PADRAO_TEMA = { light: 'Padrão (OpenStreetMap)', dark: 'Escuro' };
 const COR_ROTA = '#d9480f';
 const COR_ORIGEM = '#1a7f37';
 const COR_DESTINO = '#c62828';
@@ -90,7 +133,10 @@ const estado = {
   trajeto: null
 };
 
-let mapa, cluster, camadaSelecao, linhaVoo;
+let mapa, cluster, camadaSelecao, linhaVoo, camadaAlcance, legendaAlcance;
+const camadasBase = {};
+let camadaBaseAtual = null;
+let trocandoBase = false;
 const seletores = {};        // instâncias Choices.js
 let sincronizando = false;   // evita laços ao atualizar os campos via código
 
@@ -450,10 +496,16 @@ function gerarPopupPonto(p, comBotoes) {
 
 function inicializarMapa() {
   mapa = L.map('map', { zoomControl: true }).setView([-15.78, -47.93], 4);
-  L.tileLayer(TILE_URL, {
-    maxZoom: 18,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-  }).addTo(mapa);
+  for (const [nome, criar] of Object.entries(MAPAS_BASE)) camadasBase[nome] = criar();
+  L.control.layers(camadasBase, null, { position: 'topright', collapsed: true }).addTo(mapa);
+  L.control.scale({ imperial: false, position: 'bottomright' }).addTo(mapa);
+  mapa.on('baselayerchange', e => {
+    camadaBaseAtual = e.name;
+    if (trocandoBase) return;
+    // Guarda a escolha do usuário para o tema atual (claro ou escuro)
+    try { localStorage.setItem(`mapa-${temaAtual()}`, e.name); } catch (err) { /* sem localStorage */ }
+  });
+  aplicarMapaDoTema();
 
   cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45 });
   for (const aero of estado.aeroportos) {
@@ -463,6 +515,14 @@ function inicializarMapa() {
   }
   mapa.addLayer(cluster);
   camadaSelecao = L.layerGroup().addTo(mapa);
+  camadaAlcance = L.layerGroup().addTo(mapa);
+  legendaAlcance = L.control({ position: 'bottomleft' });
+  legendaAlcance.onAdd = () => {
+    const div = L.DomUtil.create('div', 'legenda-alcance');
+    div.hidden = true;
+    return div;
+  };
+  legendaAlcance.addTo(mapa);
   mapa.fitBounds(cluster.getBounds(), { padding: [20, 20] });
 
   // Modo helicóptero: clique em qualquer lugar do mapa abre a opção de usar o ponto
@@ -711,6 +771,8 @@ function listaParametros(a) {
       }
     }
     if (a.autonomia) linhas.push(['Autonomia de catálogo', a.autonomia]);
+    const raio = raioAvisoHeli(a);
+    if (raio) linhas.push([`Raio de ${HELI_LIMITE_AVISO_MIN} min de voo`, km(raio)]);
     return linhas;
   }
   const fator = ['Fator de rota', `+${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% na distância`];
@@ -725,7 +787,8 @@ function listaParametros(a) {
     ['Subida', `${n(a.razaoSubidaFpm)} ft/min a ${n(a.velSubida)} km/h (~${min(a.altitudeFt, a.razaoSubidaFpm)})`],
     ['Cruzeiro', `${n(a.velCruzeiro)} km/h`],
     ['Descida', `${n(a.razaoDescidaFpm)} ft/min a ${n(a.velDescida)} km/h (~${min(a.altitudeFt, a.razaoDescidaFpm)})`],
-    fator
+    fator,
+    ['Alcance de referência', km(a.alcance)]
   ];
 }
 
@@ -743,7 +806,7 @@ function fonteParametros(a) {
     return `${a.fonte} Valores de catálogo (peso máximo, nível do mar, atmosfera padrão, sem vento, sem reserva). `
       + `Acréscimo de ${HELI_ACRESCIMO_MIN} min e reserva de ${HELI_RESERVA_MIN} min adotados por esta ferramenta.`;
   }
-  return `${a.fonte} Fator de rota de ${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% adotado pela ferramenta.`;
+  return `${a.fonte} Fator de rota de ${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% adotado pela ferramenta. ${FONTE_ALCANCE_AVIOES}`;
 }
 
 function renderizarParametros() {
@@ -824,6 +887,7 @@ function limparTudo() {
   renderizarParametros();
   limparTrajeto();
   atualizarMarcadoresSelecao();
+  atualizarCirculosAlcance();
   mapa.closePopup();
   mapa.fitBounds(cluster.getBounds(), { padding: [20, 20] });
   showMessage('Trajeto limpo. Selecione uma nova origem e destino.', 'info');
@@ -916,9 +980,77 @@ function limparTrajeto() {
 }
 
 // Chamado sempre que origem, destino ou aeronave mudam: recalcula sozinho se possível
+/* --------------------------- Círculos de alcance ------------------------ */
+
+// Pontos de um círculo geodésico (correto também para raios de milhares de km).
+// As longitudes são "desdobradas" para a linha não saltar ao cruzar o antimeridiano.
+function circuloGeodesico(lat, lon, raioKm, n = 240) {
+  const R = 6371;
+  const d = raioKm / R;
+  const la1 = lat * Math.PI / 180;
+  const lo1 = lon * Math.PI / 180;
+  const pontos = [];
+  let lonAnterior = null;
+  for (let i = 0; i <= n; i++) {
+    const brg = (2 * Math.PI * i) / n;
+    const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(brg));
+    const lo2 = lo1 + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2));
+    let lonGraus = lo2 * 180 / Math.PI;
+    if (lonAnterior !== null) {
+      while (lonGraus - lonAnterior > 180) lonGraus -= 360;
+      while (lonGraus - lonAnterior < -180) lonGraus += 360;
+    }
+    lonAnterior = lonGraus;
+    pontos.push([la2 * 180 / Math.PI, lonGraus]);
+  }
+  return pontos;
+}
+
+// Raio (km) correspondente a 30 min de voo de helicóptero, já descontado o acréscimo fixo
+function raioAvisoHeli(a) {
+  if (!a || !Number.isFinite(a.velCruzeiro) || a.velCruzeiro <= 0) return null;
+  const minutosCruzeiro = HELI_LIMITE_AVISO_MIN - a.acrescimoMin;
+  return minutosCruzeiro > 0 ? a.velCruzeiro * minutosCruzeiro / 60 : null;
+}
+
+// Círculo vermelho: alcance da aeronave a partir da origem.
+// Círculo amarelo (só helicóptero): até onde se chega em 30 min de voo.
+function atualizarCirculosAlcance() {
+  if (!camadaAlcance) return;
+  camadaAlcance.clearLayers();
+  const caixa = legendaAlcance && legendaAlcance.getContainer();
+  const a = aeronaveSelecionada();
+  const origem = estado.origem;
+  const itens = [];
+  if (a && origem) {
+    if (a.alcance) {
+      L.polyline(circuloGeodesico(origem.latitude, origem.longitude, a.alcance),
+        { color: '#d00000', weight: 2.5, opacity: 0.9, dashArray: '8 6', interactive: true })
+        .bindTooltip(`Alcance: ${km(a.alcance)}`, { sticky: true })
+        .addTo(camadaAlcance);
+      itens.push(`<div><span class="leg-linha leg-vermelha"></span> Alcance: ${km(a.alcance)}</div>`);
+    }
+    if (estado.modo === 'heli') {
+      const raio = raioAvisoHeli(a);
+      if (raio) {
+        L.polyline(circuloGeodesico(origem.latitude, origem.longitude, raio),
+          { color: '#f2c200', weight: 3, opacity: 0.95, dashArray: '8 6', interactive: true })
+          .bindTooltip(`${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}`, { sticky: true })
+          .addTo(camadaAlcance);
+        itens.push(`<div><span class="leg-linha leg-amarela"></span> ${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}</div>`);
+      }
+    }
+  }
+  if (caixa) {
+    caixa.innerHTML = itens.length ? `<div class="leg-titulo">A partir da origem</div>${itens.join('')}` : '';
+    caixa.hidden = !itens.length;
+  }
+}
+
 function aoMudarSelecao() {
   atualizarMarcadoresSelecao();
   renderizarParametros();
+  atualizarCirculosAlcance();
   if (validarEntrada() === null) {
     calcularTrajeto();
   } else {
@@ -940,6 +1072,12 @@ function calcularTrajeto() {
   const tempo = calcularTempo(a, distancia);
   const perfil = estado.modo === 'aviao' ? perfilAviao(a, distancia) : null;
   const avisos = avisosAlcance(a, distancia);
+  if (estado.modo === 'heli' && tempo > HELI_LIMITE_AVISO_MIN / 60) {
+    avisos.push({
+      nivel: 'atencao',
+      texto: `Trajeto acima de ${HELI_LIMITE_AVISO_MIN} minutos de voo (${formatarTempo(tempo)}).`
+    });
+  }
   [origem, destino].filter(p => !ehPonto(p) && p.situacao === 'Interditado')
     .forEach(p => avisos.push({ nivel: 'alerta', texto: `${p.codigo_oaci} consta como interditado na ANAC.` }));
 
@@ -1247,9 +1385,11 @@ async function exportarPDF() {
     pdf.setFontSize(7.5);
     pdf.setTextColor(92, 99, 106);
     pdf.setFont('helvetica', 'normal');
-    const rodape = `Fonte: ANAC – Dados cadastrais de aeródromos públicos${estado.dataAtualizacao ? ` (dados de ${estado.dataAtualizacao})` : ''}. `
+    const rodape = 'Elaborado pelo Gabinete Pessoal do Presidente da República (GPPR). '
+      + `Fonte: ANAC – Dados cadastrais de aeródromos públicos${estado.dataAtualizacao ? ` (dados de ${estado.dataAtualizacao})` : ''}. `
       + `Mapa: © OpenStreetMap contributors. ${AVISO_OFICIAL}`;
-    pdf.text(rodape, 10, H - 7);
+    const linhasRodape = pdf.splitTextToSize(rodape, W - 20);
+    pdf.text(linhasRodape, 10, H - 9.5 + (linhasRodape.length > 1 ? 0 : 2.5));
 
     pdf.save(`plano_voo_${codigoArquivo(origem)}_${codigoArquivo(destino)}.pdf`);
 
@@ -1269,6 +1409,27 @@ async function exportarPDF() {
 
 /* ------------------------------ Inicialização -------------------------- */
 
+function temaAtual() {
+  return document.body.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
+// Usa o mapa base escolhido para o tema (ou o padrão: OpenStreetMap no claro, Escuro no escuro)
+function aplicarMapaDoTema() {
+  if (!mapa) return;
+  let nome = MAPA_PADRAO_TEMA[temaAtual()];
+  try { nome = localStorage.getItem(`mapa-${temaAtual()}`) || nome; } catch (e) { /* sem localStorage */ }
+  if (!camadasBase[nome]) nome = MAPA_PADRAO_TEMA[temaAtual()];
+  if (nome === camadaBaseAtual) return;
+  trocandoBase = true;
+  try {
+    Object.values(camadasBase).forEach(c => { if (mapa.hasLayer(c)) mapa.removeLayer(c); });
+    camadasBase[nome].addTo(mapa);          // dispara baselayerchange e atualiza o seletor
+    camadaBaseAtual = nome;
+  } finally {
+    trocandoBase = false;
+  }
+}
+
 function aplicarTema(tema) {
   const icone = document.querySelector('#theme-toggle i');
   if (tema === 'dark') {
@@ -1278,6 +1439,7 @@ function aplicarTema(tema) {
     document.body.removeAttribute('data-theme');
     icone.classList.replace('fa-sun', 'fa-moon');
   }
+  aplicarMapaDoTema();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

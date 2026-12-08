@@ -6,6 +6,14 @@ Site: https://jfguatura.github.io/estimativa_de_voo/
 
 Os aeródromos vêm do cadastro de aeródromos públicos da ANAC (`AerodromosPublicos.json`), atualizado todo dia 1º pelo workflow `.github/workflows/atualizar_aerodromos.yml`. A distância é calculada em linha reta (ortodrômica) entre origem e destino.
 
+## Mapa
+
+- Seletor de mapas (canto superior direito): Padrão (OpenStreetMap), Ruas, Relevo (topográfico), Relevo sombreado, Satélite, Satélite com nomes, Claro, Escuro e Humanitário. A escolha fica guardada no navegador, separada para o tema claro e o escuro; no tema escuro o padrão é o mapa Escuro.
+- Com origem e aeronave escolhidas, o mapa mostra a partir da origem:
+  - **linha vermelha**: alcance da aeronave;
+  - **linha amarela** (helicópteros): até onde se chega com 30 min de voo (5 min de acréscimo + 25 min de cruzeiro).
+- O PDF mantém o mapa padrão (OpenStreetMap), traz no rodapé "Elaborado pelo Gabinete Pessoal do Presidente da República (GPPR)" e, para helicóptero, avisa quando o trajeto passa de 30 minutos.
+
 Todos os parâmetros ficam no início do `script.js` (`AVIOES`, `HELICOPTEROS`, `HELI_ACRESCIMO_MIN`, `HELI_RESERVA_MIN`) e são mostrados ao usuário na tela e no PDF.
 
 ## Aviões (origem e destino em aeródromos)
@@ -25,6 +33,8 @@ O resultado é tempo em voo (decolagem ao pouso), sem táxi.
 | VC-1 (Airbus A319) | 35.000 ft | 1.500 ft/min a 500 km/h (~23 min) | 830 km/h | 1.800 ft/min a 600 km/h (~19 min) |
 | VC-2 (Embraer E-190) | 37.000 ft | 2.200 ft/min a 480 km/h (~17 min) | 829 km/h | 1.800 ft/min a 580 km/h (~21 min) |
 | KC-30 (Airbus A330) | 41.000 ft | 2.000 ft/min a 550 km/h (~21 min) | 870 km/h | 2.000 ft/min a 650 km/h (~21 min) |
+
+Alcance de referência (linha vermelha no mapa): VC-1 ~8.500 km (dentro das especificações de segurança, Folha de S.Paulo); VC-2 ~4.500 km (E190, ficha técnica Embraer: 2.450 nm); KC-30 ~14.500 km (FAB).
 
 Fontes: cruzeiro Mach 0,78 da família A320 (~830 km/h); cruzeiro normal do E190 Mach 0,78 (~829 km/h) e 16 min até o FL350 (ficha técnica Embraer); cruzeiro do A330-200 Mach 0,82 (~870 km/h, Airbus); perfil de subida do A319 (SKYbrary). Velocidades médias de subida e descida, razões de descida e os valores do KC-30: estimativas da ferramenta, a confirmar com o operador.
 

@@ -522,3 +522,75 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   color: var(--text-muted);
   margin-top: 0.2rem;
 }
+
+/* ------------------------- Legenda dos círculos ------------------------ */
+.legenda-alcance {
+  background: rgba(255, 255, 255, 0.92);
+  color: #212529;
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.6;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.35);
+}
+.legenda-alcance .leg-titulo { font-weight: 700; font-size: 11px; color: #5c636a; }
+.leg-linha {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  border-top: 3px dashed;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.leg-vermelha { border-color: #e00000; }
+.leg-amarela { border-color: #ffd400; }
+
+/* --------------------------- Mapa no tema escuro ------------------------ */
+[data-theme="dark"] .leaflet-container { background: #1b1f23; }
+[data-theme="dark"] .leaflet-bar a,
+[data-theme="dark"] .leaflet-control-layers,
+[data-theme="dark"] .leaflet-control-layers-toggle {
+  background-color: #262b30;
+  color: #f1f3f5;
+  border-color: #495057;
+}
+[data-theme="dark"] .leaflet-control-layers-toggle { filter: invert(0.9); }
+[data-theme="dark"] .leaflet-bar a:hover { background-color: #343a40; }
+[data-theme="dark"] .leaflet-control-attribution {
+  background: rgba(38, 43, 48, 0.8);
+  color: #adb5bd;
+}
+[data-theme="dark"] .leaflet-control-attribution a { color: #6ea8fe; }
+[data-theme="dark"] .leaflet-control-scale-line {
+  background: rgba(38, 43, 48, 0.8);
+  color: #f1f3f5;
+  border-color: #adb5bd;
+}
+[data-theme="dark"] .leaflet-popup-content-wrapper,
+[data-theme="dark"] .leaflet-popup-tip,
+[data-theme="dark"] .leaflet-tooltip {
+  background: #262b30;
+  color: #f1f3f5;
+  border-color: #495057;
+}
+[data-theme="dark"] .leaflet-popup-close-button { color: #adb5bd; }
+[data-theme="dark"] .popup-aero { color: #f1f3f5; }
+[data-theme="dark"] .popup-aero .titulo,
+[data-theme="dark"] .popup-aero summary,
+[data-theme="dark"] .popup-aero a { color: #6ea8fe; }
+[data-theme="dark"] .popup-aero .sub,
+[data-theme="dark"] .popup-aero .secao-titulo,
+[data-theme="dark"] .popup-aero table:not(.tabela-pistas) th { color: #adb5bd; }
+[data-theme="dark"] .popup-aero .cabecalho,
+[data-theme="dark"] .popup-aero .secao-titulo { border-color: #495057; }
+[data-theme="dark"] .popup-aero .tabela-pistas thead th { background: #343a40; color: #dee2e6; }
+[data-theme="dark"] .popup-aero .tabela-pistas td { border-color: #3a4047; }
+[data-theme="dark"] .legenda-alcance { background: rgba(38, 43, 48, 0.92); color: #f1f3f5; }
+[data-theme="dark"] .legenda-alcance .leg-titulo { color: #adb5bd; }
+[data-theme="dark"] .marker-cluster-small div,
+[data-theme="dark"] .marker-cluster-medium div,
+[data-theme="dark"] .marker-cluster-large div { color: #111; }
+
+/* Seletor de mapas abaixo do botão de tema (ambos no canto superior direito) */
+.leaflet-top.leaflet-right { top: 60px; }
+.leaflet-control-layers-expanded { font-size: 13px; line-height: 1.7; }

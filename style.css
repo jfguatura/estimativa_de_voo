@@ -542,8 +542,8 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   vertical-align: middle;
   margin-right: 4px;
 }
-.leg-vermelha { border-color: #e00000; }
-.leg-amarela { border-color: #ffd400; }
+.leg-vermelha { border-color: rgba(224, 0, 0, 0.75); }
+.leg-amarela { border-color: rgba(255, 212, 0, 0.75); }
 
 /* --------------------------- Mapa no tema escuro ------------------------ */
 [data-theme="dark"] .leaflet-container { background: #1b1f23; }

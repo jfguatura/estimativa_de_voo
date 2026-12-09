@@ -1054,7 +1054,7 @@ function atualizarCirculosAlcance() {
       for (const deslocamento of [-360, 0, 360]) {
         const p = pontos.map(([la, lo]) => [la, lo + deslocamento]);
         if (polo) {
-          const latPolo = polo === 'S' ? -89.9 : 89.9;
+          const latPolo = polo === 'S' ? -85 : 85;   // limite da projeção do mapa (~85°)
           L.polygon([...p, [latPolo, p[p.length - 1][1]], [latPolo, p[0][1]]], {
             stroke: false, fillColor: cor, fillOpacity: 0.08 * OPACIDADE_CIRCULOS, interactive: false
           }).addTo(camadaAlcance);

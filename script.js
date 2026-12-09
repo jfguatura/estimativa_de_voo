@@ -1016,14 +1016,16 @@ function circuloGeodesico(lat, lon, raioKm, n = 240) {
   return pontos;
 }
 
-// Qual polo fica dentro do alcance: 'S', 'N' ou null.
-// Se os dois ficam dentro, a borda é um laço fechado em volta do ponto oposto do globo e não precisa de ajuste.
+// Qual polo fica dentro do alcance: 'S', 'N', 'ambos' ou null.
+// Com os dois polos dentro, a borda é um laço em volta do ponto oposto do globo, e o que fica
+// FORA do alcance é só o interior desse laço.
 function poloDentroDoAlcance(lat, raioKm) {
   const kmPorGrau = Math.PI * 6371 / 180;
   const sul = (90 + lat) * kmPorGrau < raioKm;
   const norte = (90 - lat) * kmPorGrau < raioKm;
-  if (sul && !norte) return 'S';
-  if (norte && !sul) return 'N';
+  if (sul && norte) return 'ambos';
+  if (sul) return 'S';
+  if (norte) return 'N';
   return null;
 }
 
@@ -1051,9 +1053,17 @@ function atualizarCirculosAlcance() {
     const desenhar = (centro, raioKm, cor, texto) => {
       const pontos = circuloGeodesico(centro.latitude, centro.longitude, raioKm);
       const polo = poloDentroDoAlcance(centro.latitude, raioKm);
-      const rotulo = texto + (polo ? ` (inclui o Polo ${polo === 'S' ? 'Sul' : 'Norte'})` : '');
+      const rotulo = texto + (polo === 'ambos'
+        ? ' (alcança quase todo o globo: fora do alcance só o interior do laço)'
+        : polo ? ` (inclui o Polo ${polo === 'S' ? 'Sul' : 'Norte'})` : '');
       let linhas;
-      if (polo) {
+      if (polo === 'ambos') {
+        // Área fora do alcance (interior do laço) em cinza
+        linhas = [-360, 0, 360].map(d => pontos.map(([la, lo]) => [la, lo + d]));
+        linhas.forEach(p => L.polygon(p, {
+          stroke: false, fillColor: '#555', fillOpacity: 0.25 * OPACIDADE_CIRCULOS, interactive: false
+        }).addTo(camadaAlcance));
+      } else if (polo) {
         // A borda atravessa o mundo: junta as 3 cópias numa linha contínua e sombreia até o polo
         const continua = [-360, 0, 360].flatMap((d, k) =>
           pontos.slice(k ? 1 : 0).map(([la, lo]) => [la, lo + d]));
@@ -1076,6 +1086,9 @@ function atualizarCirculosAlcance() {
     if (a.alcance) {
       desenhar(origem, a.alcance, '#e00000', `Alcance: ${km(a.alcance)}`);
       itens.push(`<div><span class="leg-linha leg-vermelha" style="opacity:${OPACIDADE_CIRCULOS}"></span> Alcance: ${km(a.alcance)}</div>`);
+      if (poloDentroDoAlcance(origem.latitude, a.alcance) === 'ambos') {
+        itens.push('<div class="leg-nota">Alcança quase todo o globo; fora do alcance só o interior do laço (em cinza).</div>');
+      }
     }
     if (estado.modo === 'heli') {
       const raio = raioAvisoHeli(a);

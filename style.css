@@ -594,3 +594,6 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
 /* Seletor de mapas abaixo do botão de tema (ambos no canto superior direito) */
 .leaflet-top.leaflet-right { top: 60px; }
 .leaflet-control-layers-expanded { font-size: 13px; line-height: 1.7; }
+
+.legenda-alcance .leg-nota { font-size: 11px; max-width: 220px; line-height: 1.35; color: #5c636a; }
+[data-theme="dark"] .legenda-alcance .leg-nota { color: #adb5bd; }

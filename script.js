@@ -1067,13 +1067,13 @@ function atualizarCirculosAlcance() {
     };
     if (a.alcance) {
       desenhar(origem, a.alcance, '#e00000', `Alcance: ${km(a.alcance)}`);
-      itens.push(`<div><span class="leg-linha leg-vermelha"></span> Alcance: ${km(a.alcance)}</div>`);
+      itens.push(`<div><span class="leg-linha leg-vermelha" style="opacity:${OPACIDADE_CIRCULOS}"></span> Alcance: ${km(a.alcance)}</div>`);
     }
     if (estado.modo === 'heli') {
       const raio = raioAvisoHeli(a);
       if (raio) {
         desenhar(origem, raio, '#ffd400', `${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}`);
-        itens.push(`<div><span class="leg-linha leg-amarela"></span> ${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}</div>`);
+        itens.push(`<div><span class="leg-linha leg-amarela" style="opacity:${OPACIDADE_CIRCULOS}"></span> ${HELI_LIMITE_AVISO_MIN} min de voo: ${km(raio)}</div>`);
       }
     }
   }

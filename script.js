@@ -53,6 +53,8 @@ const HELI_LIMITE_AVISO_MIN = 30;
 
 // Opacidade das linhas de alcance no mapa (0 = invisível, 1 = totalmente opaca)
 const OPACIDADE_CIRCULOS = 0.75;
+// Intensidade do vermelho na área FORA do alcance da aeronave (0 = sem sombreado)
+const OPACIDADE_FORA_ALCANCE = 0.15;
 
 // Helicópteros: acréscimo fixo (partida, decolagem, aproximação e pouso) + cruzeiro.
 // Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.
@@ -1048,32 +1050,37 @@ function atualizarCirculosAlcance() {
   if (a && origem) {
     // Contorno escuro por baixo para a linha aparecer em qualquer mapa base.
     // A linha é repetida nas cópias do mapa à esquerda e à direita (±360°), para não "acabar" nas bordas.
-    // Se o alcance engloba um polo, a borda vira uma linha que atravessa o mundo; nesse caso a área
-    // alcançável (entre a linha e o polo) é sombreada de leve para a forma ficar fechada.
-    const desenhar = (centro, raioKm, cor, texto) => {
+    // Com sombrearFora, a área que a aeronave NÃO alcança fica avermelhada:
+    //   - círculo normal: tudo fora do círculo (retângulo do mundo com o círculo "furado");
+    //   - alcance que engloba um polo: a borda atravessa o mundo; avermelha do lado do outro polo;
+    //   - alcance que engloba os dois polos: a borda é um laço do outro lado do globo; avermelha o interior dele.
+    const LAT_MAX = 85;   // limite da projeção do mapa (~85°)
+    const desenhar = (centro, raioKm, cor, texto, sombrearFora = false) => {
       const pontos = circuloGeodesico(centro.latitude, centro.longitude, raioKm);
       const polo = poloDentroDoAlcance(centro.latitude, raioKm);
       const rotulo = texto + (polo === 'ambos'
         ? ' (alcança quase todo o globo: fora do alcance só o interior do laço)'
         : polo ? ` (inclui o Polo ${polo === 'S' ? 'Sul' : 'Norte'})` : '');
+      const estiloFora = { stroke: false, fillColor: cor, fillOpacity: OPACIDADE_FORA_ALCANCE, interactive: false };
       let linhas;
-      if (polo === 'ambos') {
-        // Área fora do alcance (interior do laço) em cinza
-        linhas = [-360, 0, 360].map(d => pontos.map(([la, lo]) => [la, lo + d]));
-        linhas.forEach(p => L.polygon(p, {
-          stroke: false, fillColor: '#555', fillOpacity: 0.25 * OPACIDADE_CIRCULOS, interactive: false
-        }).addTo(camadaAlcance));
-      } else if (polo) {
-        // A borda atravessa o mundo: junta as 3 cópias numa linha contínua e sombreia até o polo
+      if (polo && polo !== 'ambos') {
+        // Junta as 3 cópias numa linha contínua
         const continua = [-360, 0, 360].flatMap((d, k) =>
           pontos.slice(k ? 1 : 0).map(([la, lo]) => [la, lo + d]));
-        const latPolo = polo === 'S' ? -85 : 85;   // limite da projeção do mapa (~85°)
-        L.polygon([...continua, [latPolo, continua[continua.length - 1][1]], [latPolo, continua[0][1]]], {
-          stroke: false, fillColor: cor, fillOpacity: 0.08 * OPACIDADE_CIRCULOS, interactive: false
-        }).addTo(camadaAlcance);
+        if (sombrearFora) {
+          const latOposto = polo === 'S' ? LAT_MAX : -LAT_MAX;   // lado do polo que NÃO é alcançado
+          L.polygon([...continua, [latOposto, continua[continua.length - 1][1]], [latOposto, continua[0][1]]], estiloFora)
+            .addTo(camadaAlcance);
+        }
         linhas = [continua];
       } else {
         linhas = [-360, 0, 360].map(d => pontos.map(([la, lo]) => [la, lo + d]));
+        if (sombrearFora && polo === 'ambos') {
+          linhas.forEach(p => L.polygon(p, estiloFora).addTo(camadaAlcance));
+        } else if (sombrearFora) {
+          const mundo = [[-LAT_MAX, -540], [LAT_MAX, -540], [LAT_MAX, 540], [-LAT_MAX, 540]];
+          L.polygon([mundo, ...linhas], estiloFora).addTo(camadaAlcance);
+        }
       }
       for (const p of linhas) {
         L.polyline(p, { color: '#000', weight: 6, opacity: 0.35 * OPACIDADE_CIRCULOS, interactive: false }).addTo(camadaAlcance);
@@ -1084,10 +1091,13 @@ function atualizarCirculosAlcance() {
     };
 
     if (a.alcance) {
-      desenhar(origem, a.alcance, '#e00000', `Alcance: ${km(a.alcance)}`);
+      desenhar(origem, a.alcance, '#e00000', `Alcance: ${km(a.alcance)}`, true);
       itens.push(`<div><span class="leg-linha leg-vermelha" style="opacity:${OPACIDADE_CIRCULOS}"></span> Alcance: ${km(a.alcance)}</div>`);
+      if (OPACIDADE_FORA_ALCANCE > 0) {
+        itens.push(`<div><span class="leg-area" style="opacity:${Math.min(1, OPACIDADE_FORA_ALCANCE * 3)}"></span> Fora do alcance</div>`);
+      }
       if (poloDentroDoAlcance(origem.latitude, a.alcance) === 'ambos') {
-        itens.push('<div class="leg-nota">Alcança quase todo o globo; fora do alcance só o interior do laço (em cinza).</div>');
+        itens.push('<div class="leg-nota">Alcança quase todo o globo; fora do alcance só o interior do laço.</div>');
       }
     }
     if (estado.modo === 'heli') {

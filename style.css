@@ -597,3 +597,13 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
 
 .legenda-alcance .leg-nota { font-size: 11px; max-width: 220px; line-height: 1.35; color: #5c636a; }
 [data-theme="dark"] .legenda-alcance .leg-nota { color: #adb5bd; }
+
+.leg-area {
+  display: inline-block;
+  width: 22px;
+  height: 10px;
+  background: #e00000;
+  vertical-align: middle;
+  margin-right: 4px;
+  border-radius: 2px;
+}

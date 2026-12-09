@@ -52,9 +52,9 @@ const FONTE_ALCANCE_AVIOES = 'Alcance de referência: VC-1 ~8.500 km (dentro das
 const HELI_LIMITE_AVISO_MIN = 30;
 
 // Opacidade das linhas de alcance no mapa (0 = invisível, 1 = totalmente opaca)
-const OPACIDADE_CIRCULOS = 0.75;
+const OPACIDADE_CIRCULOS = 0.5;
 // Intensidade do vermelho na área FORA do alcance da aeronave (0 = sem sombreado)
-const OPACIDADE_FORA_ALCANCE = 0.15;
+const OPACIDADE_FORA_ALCANCE = 0.1;
 
 // Helicópteros: acréscimo fixo (partida, decolagem, aproximação e pouso) + cruzeiro.
 // Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.

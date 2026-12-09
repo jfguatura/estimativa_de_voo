@@ -1051,20 +1051,28 @@ function atualizarCirculosAlcance() {
     const desenhar = (centro, raioKm, cor, texto) => {
       const pontos = circuloGeodesico(centro.latitude, centro.longitude, raioKm);
       const polo = poloDentroDoAlcance(centro.latitude, raioKm);
-      for (const deslocamento of [-360, 0, 360]) {
-        const p = pontos.map(([la, lo]) => [la, lo + deslocamento]);
-        if (polo) {
-          const latPolo = polo === 'S' ? -85 : 85;   // limite da projeção do mapa (~85°)
-          L.polygon([...p, [latPolo, p[p.length - 1][1]], [latPolo, p[0][1]]], {
-            stroke: false, fillColor: cor, fillOpacity: 0.08 * OPACIDADE_CIRCULOS, interactive: false
-          }).addTo(camadaAlcance);
-        }
+      const rotulo = texto + (polo ? ` (inclui o Polo ${polo === 'S' ? 'Sul' : 'Norte'})` : '');
+      let linhas;
+      if (polo) {
+        // A borda atravessa o mundo: junta as 3 cópias numa linha contínua e sombreia até o polo
+        const continua = [-360, 0, 360].flatMap((d, k) =>
+          pontos.slice(k ? 1 : 0).map(([la, lo]) => [la, lo + d]));
+        const latPolo = polo === 'S' ? -85 : 85;   // limite da projeção do mapa (~85°)
+        L.polygon([...continua, [latPolo, continua[continua.length - 1][1]], [latPolo, continua[0][1]]], {
+          stroke: false, fillColor: cor, fillOpacity: 0.08 * OPACIDADE_CIRCULOS, interactive: false
+        }).addTo(camadaAlcance);
+        linhas = [continua];
+      } else {
+        linhas = [-360, 0, 360].map(d => pontos.map(([la, lo]) => [la, lo + d]));
+      }
+      for (const p of linhas) {
         L.polyline(p, { color: '#000', weight: 6, opacity: 0.35 * OPACIDADE_CIRCULOS, interactive: false }).addTo(camadaAlcance);
         L.polyline(p, { color: cor, weight: 3.5, opacity: OPACIDADE_CIRCULOS, dashArray: '10 6' })
-          .bindTooltip(texto + (polo ? ` (inclui o Polo ${polo === 'S' ? 'Sul' : 'Norte'})` : ''), { sticky: true })
+          .bindTooltip(rotulo, { sticky: true })
           .addTo(camadaAlcance);
       }
     };
+
     if (a.alcance) {
       desenhar(origem, a.alcance, '#e00000', `Alcance: ${km(a.alcance)}`);
       itens.push(`<div><span class="leg-linha leg-vermelha" style="opacity:${OPACIDADE_CIRCULOS}"></span> Alcance: ${km(a.alcance)}</div>`);

@@ -391,6 +391,7 @@ async function carregarDadosAeroportos() {
 
     inicializarMapa();
     inicializarSeletores();
+    document.dispatchEvent(new Event('dados-carregados'));
   } catch (erro) {
     showError(erro.message);
   } finally {
@@ -707,7 +708,7 @@ function inicializarMapa() {
 
   // Modo helicóptero: clique em qualquer lugar do mapa abre a opção de usar o ponto
   mapa.on('click', e => {
-    if (estado.modo !== 'heli') return;
+    if (estado.modo !== 'heli' || document.body.dataset.escopo === 'internacional') return;
     const p = criarPonto(e.latlng.lat, e.latlng.lng, 'mapa');
     L.popup({ maxWidth: 320, minWidth: 260 }).setLatLng(e.latlng).setContent(gerarPopupPonto(p, true)).openOn(mapa);
   });

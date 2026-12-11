@@ -321,7 +321,7 @@ body {
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
   box-sizing: border-box;
 }
-.marcador-aero.interditado { background: #8b949e; }
+.marcador-aero.interditado { background: #8b949e; border-style: dashed; opacity: 0.85; }
 
 .marcador-selecao {
   display: flex;
@@ -492,10 +492,14 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   border-radius: 0.3rem;
   padding: 0.5rem 0.6rem;
 }
-.parametros-titulo { font-weight: 700; margin-bottom: 0.25rem; color: var(--primary-color); }
+.parametros-titulo { display: block; font-weight: 700; color: var(--primary-color); cursor: pointer; list-style: none; user-select: none; }
+.parametros-titulo::marker, .parametros-titulo::-webkit-details-marker { content: ''; display: none; }
+.parametros-titulo::after { content: '\f078'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 0.7rem; float: right; transition: transform 0.2s; }
+.parametros details[open] > .parametros-titulo { margin-bottom: 0.25rem; }
+.parametros details[open] > .parametros-titulo::after { transform: rotate(180deg); }
 .parametros table { width: 100%; border-collapse: collapse; }
 .parametros th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 1px 0; }
-.parametros td { text-align: right; font-weight: 600; padding: 1px 0 1px 0.5rem; white-space: nowrap; }
+.parametros td { text-align: right; font-weight: 600; padding: 1px 0 1px 0.5rem; }
 .parametros .formula { margin-top: 0.35rem; }
 .parametros .fonte { margin-top: 0.25rem; color: var(--text-muted); font-size: 0.74rem; line-height: 1.35; }
 
@@ -607,3 +611,28 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   margin-right: 4px;
   border-radius: 2px;
 }
+
+/* ---------------------- Adequação da pista à aeronave ------------------- */
+.leg-ponto {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  border: 1.5px solid #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); vertical-align: -1px;
+}
+.legenda-pistas .leg-num { float: right; margin-left: 10px; color: #5c636a; font-variant-numeric: tabular-nums; }
+[data-theme="dark"] .legenda-pistas .leg-num { color: #adb5bd; }
+.adequacao { font-size: 0.78rem; line-height: 1.35; margin: 0.35rem 0; padding: 0.3rem 0.45rem; border-radius: 4px; background: rgba(0, 0, 0, 0.04); }
+.adequacao-apto { background: rgba(45, 164, 78, 0.12); }
+.adequacao-quase { background: rgba(227, 179, 65, 0.18); }
+.adequacao-inapto { background: rgba(207, 34, 46, 0.12); }
+[data-theme="dark"] .adequacao { background: rgba(255, 255, 255, 0.06); }
+
+/* Agrupamentos de aeródromos: anel com a proporção de cada classe */
+.cluster-aero {
+  display: flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: #1f6feb; box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+}
+.cluster-aero span {
+  display: flex; align-items: center; justify-content: center;
+  width: calc(100% - 10px); height: calc(100% - 10px); border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95); color: #212529; font: 700 12px/1 system-ui, sans-serif;
+}
+.cluster-aero:not(.com-adequacao) span { background: #1f6feb; color: #fff; border: 2px solid #fff; }

@@ -23,23 +23,40 @@ const AVIOES = {
   vc1: {
     nome: 'VC-1 (Airbus A319)', altitudeFt: 35000, alcance: 8500,
     razaoSubidaFpm: 1500, velSubida: 500, velCruzeiro: 830, razaoDescidaFpm: 1800, velDescida: 600,
+    pista: { decolagem: 1850, pouso: 1360, largura: 30,
+      fonte: 'ACJ319: ~1.850 m para decolar no MTOW e ~1.360 m para pousar no MLW (ISA, nível do mar); largura mínima de 30 m.' },
     fonte: 'Cruzeiro: Mach 0,78 (~830 km/h), típico da família A320. Subida: média de 1.500 ft/min até 35.000 ft (~23 min), '
       + 'conforme perfil de referência do A319 (SKYbrary). Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
   },
   vc2: {
     nome: 'VC-2 (Embraer E-190)', altitudeFt: 37000, alcance: 4500,
     razaoSubidaFpm: 2200, velSubida: 480, velCruzeiro: 829, razaoDescidaFpm: 1800, velDescida: 580,
+    pista: { decolagem: 1830, pouso: 1226, largura: 30,
+      fonte: 'E190 LR (ficha técnica Embraer): 1.830 m para decolar no MTOW e 1.226 m para pousar no MLW (ISA, nível do mar); largura mínima de 30 m.' },
     fonte: 'Cruzeiro: Mach 0,78 (~829 km/h), cruzeiro normal do E190. Subida: 2.200 ft/min até 37.000 ft (~17 min), '
       + 'compatível com os 16 min até o FL350 da ficha técnica da Embraer. Velocidades médias de subida e descida e razão de descida: estimativas da ferramenta.'
   },
   kc30: {
     nome: 'KC-30 (Airbus A330)', altitudeFt: 41000, alcance: 14500,
     razaoSubidaFpm: 2000, velSubida: 550, velCruzeiro: 870, razaoDescidaFpm: 2000, velDescida: 650,
+    pista: { decolagem: 2300, pouso: 1800, largura: 45,
+      fonte: 'A330-200 (SKYbrary): ~2.300 m para decolar e ~1.800 m na aproximação/pouso; código de aeródromo 4E, largura de 45 m.' },
     fonte: 'Cruzeiro: Mach 0,82 (~870 km/h), cruzeiro do A330-200 (Airbus). Altitude, razões e velocidades de subida e descida: '
       + 'estimativas da ferramenta, a confirmar.'
   }
 };
 const AVIAO_FATOR_ROTA = 1.05;   // +5% na distância: rotas aéreas, vento e controle de tráfego
+
+// Adequação da pista à aeronave (cor dos aeródromos no mapa, só no modo avião).
+// Exigência = o maior entre decolagem (MTOW) e pouso (MLW), mais a largura mínima.
+// Vale a melhor pista do aeródromo; "quase" = atinge ao menos esta fração de cada exigência.
+const PISTA_FRACAO_QUASE = 0.85;
+const CORES_ADEQUACAO = {
+  apto: { cor: '#2da44e', rotulo: 'Pista adequada' },
+  quase: { cor: '#e3b341', rotulo: `Quase (≥ ${Math.round(PISTA_FRACAO_QUASE * 100)}% do mínimo)` },
+  inapto: { cor: '#cf222e', rotulo: 'Muito abaixo do mínimo' },
+  semdados: { cor: '#3d444d', rotulo: 'Sem dados de pista' }
+};
 
 // Alcance de referência dos aviões (círculo vermelho no mapa), em km:
 //   VC-1: ~8.500 km "dentro das especificações de segurança" (Folha de S.Paulo, sobre o A319 presidencial)
@@ -368,10 +385,7 @@ async function carregarDadosAeroportos() {
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
 
     estado.dataAtualizacao = await carregarDataAtualizacao(response);
-    try {
-      const rp = await fetch('pistas_2025.json');
-      if (rp.ok) estado.pistas = (await rp.json()).pistas || {};
-    } catch (e) { /* sem dados de pista: o popup apenas omite a seção */ }
+    estado.pistas = await carregarPistas();
     document.getElementById('data-atualizacao').innerHTML =
       `<i class="fas fa-calendar-alt"></i> Dados atualizados em: ${esc(estado.dataAtualizacao || 'não disponível')}`;
 
@@ -382,6 +396,139 @@ async function carregarDadosAeroportos() {
   } finally {
     hideLoading();
   }
+}
+
+
+/* ------------------------------- Pistas -------------------------------- */
+
+// Converte '1200,0000', '1.200,5' ou 1200 em número
+function numeroPista(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return v;
+  const s = String(v).includes(',') ? String(v).replace(/\./g, '').replace(',', '.') : String(v);
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+const NOMES_FONTE_PISTA = {
+  ROTAER: 'ROTAER/AISWEB (DECEA)',
+  ANAC: 'cadastro ANAC de mai/2025',
+  OurAirports: 'OurAirports (base colaborativa)'
+};
+
+// pistas.json (ROTAER → ANAC 2025 → OurAirports, gerado pelo workflow mensal);
+// se faltar, usa o pistas_2025.json antigo. Resultado: CIAD → { fonte, data, pistas: [...] }
+async function carregarPistas() {
+  try {
+    const r = await fetch('pistas.json');
+    if (r.ok) {
+      const dados = await r.json();
+      if (dados && dados.aeroportos) {
+        console.info(`[pistas] pistas.json de ${dados.gerado_em}:`, dados.contagem);
+        return dados.aeroportos;
+      }
+    }
+  } catch (e) { console.warn('[pistas] pistas.json indisponível, usando o arquivo de 2025.', e); }
+  try {
+    const r = await fetch('pistas_2025.json');
+    if (r.ok) {
+      const antigos = (await r.json()).pistas || {};
+      return Object.fromEntries(Object.entries(antigos).map(([ciad, lista]) => [ciad, {
+        fonte: 'ANAC', data: '2025-05',
+        pistas: lista.map(p => ({ ...p, comprimento: numeroPista(p.comprimento), largura: numeroPista(p.largura) }))
+      }]));
+    }
+  } catch (e) { console.warn('[pistas] sem dados de pista.', e); }
+  return {};
+}
+
+function pistasDe(aero) {
+  return (estado.pistas && estado.pistas[aero.ciad]) || null;
+}
+
+// Classifica o aeródromo para a aeronave: 'apto', 'quase', 'inapto', 'semdados' ou null (não se aplica)
+function adequacaoPista(aero, a = aeronaveSelecionada()) {
+  if (!a || !a.pista || estado.modo !== 'aviao') return null;
+  const reg = pistasDe(aero);
+  const pistas = (reg ? reg.pistas : []).filter(p => numeroPista(p.comprimento));
+  if (!pistas.length) return { classe: 'semdados' };
+  const compMin = Math.max(a.pista.decolagem, a.pista.pouso);
+  const largMin = a.pista.largura;
+  // Pista sem largura informada conta só pelo comprimento
+  const notas = pistas.map(p => {
+    const fc = numeroPista(p.comprimento) / compMin;
+    const larg = numeroPista(p.largura);
+    const fl = larg ? larg / largMin : 1;
+    return { p, nota: Math.min(fc, fl), semLargura: !larg };
+  });
+  const melhor = notas.reduce((m, x) => (x.nota > m.nota ? x : m));
+  const classe = melhor.nota >= 1 ? 'apto' : melhor.nota >= PISTA_FRACAO_QUASE ? 'quase' : 'inapto';
+  return { classe, pista: melhor.p, compMin, largMin, semLargura: melhor.semLargura };
+}
+
+function textoAdequacao(ad, a) {
+  if (!ad) return '';
+  const rotulo = CORES_ADEQUACAO[ad.classe].rotulo;
+  if (ad.classe === 'semdados') return `${rotulo} para avaliar o ${a.nome}.`;
+  const p = ad.pista;
+  return `${rotulo} para o ${a.nome}: melhor pista ${p.designacao || ''} com `
+    + `${numeroBR(numeroPista(p.comprimento))} × ${p.largura ? numeroBR(numeroPista(p.largura)) : '?'} m; `
+    + `mínimo ${numeroBR(ad.compMin)} × ${numeroBR(ad.largMin)} m.`
+    + (ad.semLargura ? ' Largura não informada.' : '');
+}
+
+// Recolore os marcadores quando muda a aeronave ou o modo
+let assinaturaCores = '';
+function atualizarCoresAeroportos() {
+  if (!cluster || !estado.marcadores) return;
+  const a = aeronaveSelecionada();
+  const ass = `${estado.modo}|${a && a.pista ? a.nome : '-'}`;
+  if (ass === assinaturaCores) return;
+  assinaturaCores = ass;
+  let cont = {};
+  for (const [aero, marcador] of estado.marcadores) {
+    const ad = adequacaoPista(aero, a);
+    marcador._adequacao = ad ? ad.classe : null;
+    if (ad) cont[ad.classe] = (cont[ad.classe] || 0) + 1;
+    marcador.setIcon(iconeAeroporto(aero, ad));
+  }
+  cluster.refreshClusters();
+  console.info('[pistas] adequação', a && a.pista ? a.nome : '(não se aplica)', cont);
+  atualizarLegendaPistas(a, cont);
+}
+
+function atualizarLegendaPistas(a, cont) {
+  const caixa = document.querySelector('.legenda-pistas');
+  if (!caixa) return;
+  if (!a || !a.pista || estado.modo !== 'aviao') { caixa.hidden = true; caixa.innerHTML = ''; return; }
+  caixa.innerHTML = `<div class="leg-titulo">Pistas para o ${esc(a.nome.split(' (')[0])}</div>`
+    + Object.entries(CORES_ADEQUACAO).map(([k, v]) =>
+      `<div><span class="leg-ponto" style="background:${v.cor}"></span> ${esc(v.rotulo)} <span class="leg-num">${cont[k] || 0}</span></div>`).join('')
+    + `<div class="leg-nota">Mínimo: ${numeroBR(Math.max(a.pista.decolagem, a.pista.pouso))} m × ${numeroBR(a.pista.largura)} m (peso máximo, nível do mar, ISA).</div>`;
+  caixa.hidden = false;
+}
+
+// Ícone do agrupamento: anel com a proporção de cada cor
+function iconeCluster(grupo) {
+  const filhos = grupo.getAllChildMarkers();
+  const n = filhos.length;
+  const tamanho = n < 10 ? 30 : n < 50 ? 36 : 42;
+  const cont = {};
+  for (const m of filhos) if (m._adequacao) cont[m._adequacao] = (cont[m._adequacao] || 0) + 1;
+  let anel = '';
+  const total = Object.values(cont).reduce((x, y) => x + y, 0);
+  if (total) {
+    let acum = 0;
+    const partes = Object.keys(CORES_ADEQUACAO).filter(k => cont[k]).map(k => {
+      const ini = acum; acum += cont[k] / total * 360;
+      return `${CORES_ADEQUACAO[k].cor} ${ini}deg ${acum}deg`;
+    });
+    anel = `background: conic-gradient(${partes.join(', ')});`;
+  }
+  return L.divIcon({
+    html: `<div class="cluster-aero${total ? ' com-adequacao' : ''}" style="width:${tamanho}px;height:${tamanho}px;${anel}"><span>${n}</span></div>`,
+    className: '', iconSize: [tamanho, tamanho]
+  });
 }
 
 
@@ -421,21 +568,30 @@ function gerarPopup(aero) {
     + linhaInfo('Noturna', esc(aero.operacao_noturna))
     + '</table>';
 
-  const pistas = (estado.pistas && estado.pistas[aero.ciad]) || [];
+  const regPistas = pistasDe(aero);
+  const pistas = regPistas ? regPistas.pistas : [];
+  const dataPistas = regPistas && regPistas.data
+    ? (regPistas.data.length === 7 ? regPistas.data.split('-').reverse().join('/') : new Date(`${regPistas.data}T12:00:00`).toLocaleDateString('pt-BR'))
+    : '';
+  const aeronave = aeronaveSelecionada();
+  const ad = adequacaoPista(aero, aeronave);
+  const seloAdequacao = ad
+    ? `<div class="adequacao adequacao-${ad.classe}"><span class="leg-ponto" style="background:${CORES_ADEQUACAO[ad.classe].cor}"></span> ${esc(textoAdequacao(ad, aeronave))}</div>`
+    : '';
   const tabelaPistas = pistas.length
     ? `<table class="tabela-pistas">
          <thead><tr><th>Pista</th><th>Compr.</th><th>Larg.</th><th>Piso</th></tr></thead>
          <tbody>${pistas.map(p => `
            <tr>
              <td><strong>${esc(p.designacao || '–')}</strong></td>
-             <td>${p.comprimento ? `${numeroBR(p.comprimento)} m` : '–'}</td>
-             <td>${p.largura ? `${numeroBR(p.largura)} m` : '–'}</td>
+             <td>${p.comprimento ? `${numeroBR(numeroPista(p.comprimento))} m` : '–'}</td>
+             <td>${p.largura ? `${numeroBR(numeroPista(p.largura))} m` : '–'}</td>
              <td>${esc(p.superficie || '–')}</td>
            </tr>
-           ${p.resistencia ? `<tr class="resist"><td colspan="4">Resistência: ${esc(p.resistencia.replace(/\s+/g, ' '))}</td></tr>` : ''}`).join('')}
+           ${p.resistencia ? `<tr class="resist"><td colspan="4">Resistência: ${esc(String(p.resistencia).replace(/\s+/g, ' '))}</td></tr>` : ''}`).join('')}
          </tbody>
        </table>
-       <div class="nota">Dados de pista do cadastro ANAC de mai/2025; o arquivo atual da ANAC não traz mais essas informações.</div>`
+       <div class="nota">Fonte: ${esc(NOMES_FONTE_PISTA[regPistas.fonte] || regPistas.fonte)}${dataPistas ? `, consulta de ${esc(dataPistas)}` : ''}.</div>`
     : '';
 
   const portaria = aero.link_portaria
@@ -454,6 +610,7 @@ function gerarPopup(aero) {
         <div class="titulo">${esc(aero.nome)}</div>
         <div class="sub"><span class="oaci">${esc(aero.codigo_oaci)}</span> ${esc(aero.municipio)}/${esc(aero.uf_sigla)} ${situacao}</div>
       </div>
+      ${seloAdequacao}
       <details>
         <summary>Mais informações</summary>
         <div class="detalhes">
@@ -471,9 +628,11 @@ function gerarPopup(aero) {
 }
 
 
-function iconeAeroporto(aero) {
-  const classe = aero.situacao === 'Interditado' ? 'marcador-aero interditado' : 'marcador-aero';
-  return L.divIcon({ className: '', html: `<div class="${classe}"></div>`, iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -6] });
+function iconeAeroporto(aero, ad = null) {
+  const classes = ['marcador-aero'];
+  if (aero.situacao === 'Interditado') classes.push('interditado');
+  const cor = ad ? `style="background:${CORES_ADEQUACAO[ad.classe].cor}"` : '';
+  return L.divIcon({ className: '', html: `<div class="${classes.join(' ')}" ${cor}></div>`, iconSize: [14, 14], iconAnchor: [7, 7], popupAnchor: [0, -6] });
 }
 
 function iconeSelecao(lado) {
@@ -519,11 +678,13 @@ function inicializarMapa() {
   });
   aplicarMapaDoTema();
 
-  cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45 });
+  cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45, iconCreateFunction: iconeCluster });
+  estado.marcadores = new Map();
   for (const aero of estado.aeroportos) {
-    L.marker([aero.latitude, aero.longitude], { icon: iconeAeroporto(aero), title: `${aero.codigo_oaci} – ${aero.nome}` })
+    const marcador = L.marker([aero.latitude, aero.longitude], { icon: iconeAeroporto(aero), title: `${aero.codigo_oaci} – ${aero.nome}` })
       .bindPopup(() => gerarPopup(aero), { maxWidth: 340, minWidth: 280 })
       .addTo(cluster);
+    estado.marcadores.set(aero, marcador);
   }
   mapa.addLayer(cluster);
   camadaSelecao = L.layerGroup().addTo(mapa);
@@ -535,6 +696,13 @@ function inicializarMapa() {
     return div;
   };
   legendaAlcance.addTo(mapa);
+  const legendaPistas = L.control({ position: 'bottomleft' });
+  legendaPistas.onAdd = () => {
+    const div = L.DomUtil.create('div', 'legenda-alcance legenda-pistas');
+    div.hidden = true;
+    return div;
+  };
+  legendaPistas.addTo(mapa);
   mapa.fitBounds(cluster.getBounds(), { padding: [20, 20] });
 
   // Modo helicóptero: clique em qualquer lugar do mapa abre a opção de usar o ponto
@@ -794,7 +962,11 @@ function listaParametros(a) {
   }
   const n = v => v.toLocaleString('pt-BR');
   const min = (alt, razao) => `${Math.round(alt / razao)} min`;
+  const pista = a.pista
+    ? [['Pista mínima', `${n(Math.max(a.pista.decolagem, a.pista.pouso))} × ${n(a.pista.largura)} m`]]
+    : [];
   return [
+    ...pista,
     ['Altitude de cruzeiro', `${n(a.altitudeFt)} ft`],
     ['Subida', `${n(a.razaoSubidaFpm)} ft/min a ${n(a.velSubida)} km/h (~${min(a.altitudeFt, a.razaoSubidaFpm)})`],
     ['Cruzeiro', `${n(a.velCruzeiro)} km/h`],
@@ -824,12 +996,18 @@ function fonteParametros(a) {
 function renderizarParametros() {
   const caixa = document.getElementById('parametros');
   const a = aeronaveSelecionada();
+  atualizarCoresAeroportos();
   if (!a) { caixa.hidden = true; caixa.innerHTML = ''; return; }
+  // Recolhido por padrão; lembra se o usuário deixou aberto
+  const aberto = caixa.querySelector('details')?.open || false;
   caixa.innerHTML = `
-    <div class="parametros-titulo"><i class="fas fa-sliders"></i> Parâmetros usados no cálculo</div>
-    <table>${listaParametros(a).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
-    <div class="formula">${esc(formulaTexto())}</div>
-    <div class="fonte">${esc(fonteParametros(a))}</div>`;
+    <details${aberto ? ' open' : ''}>
+      <summary class="parametros-titulo"><i class="fas fa-sliders"></i> Parâmetros usados no cálculo</summary>
+      <table>${listaParametros(a).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+      <div class="formula">${esc(formulaTexto())}</div>
+      <div class="fonte">${esc(fonteParametros(a))}</div>
+      ${a.pista && estado.modo === 'aviao' ? `<div class="fonte">Pista mínima = o maior entre decolagem (${a.pista.decolagem.toLocaleString('pt-BR')} m) e pouso (${a.pista.pouso.toLocaleString('pt-BR')} m), mais a largura. ${esc(a.pista.fonte)}</div>` : ''}
+    </details>`;
   caixa.hidden = false;
 }
 

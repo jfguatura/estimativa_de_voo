@@ -147,6 +147,7 @@ function intOpcoes() {
     fracao: Number.isFinite(fr) && fr >= 30 && fr <= 100 ? fr / 100 : INT_FRACAO_ALCANCE,
     solo: Number.isFinite(solo) && solo >= 0 ? solo : INT_SOLO_H,
     regular: document.getElementById('int-regular').checked,
+    amarelo: document.getElementById('int-amarelo').checked,
     evitar: new Set(evitar)
   };
 }
@@ -159,10 +160,8 @@ function intPernaMaxima(a, opc) {
 function intAdequacao(ap, a) {
   if (!a) return null;
   if (!ap.comp) return 'semdados';
-  const compMin = Math.max(a.pista.decolagem, a.pista.pouso);
-  const nota = Math.min(ap.comp / compMin, ap.larg ? ap.larg / a.pista.largura : 1);
   if (!ap.pav) return 'inapto';   // jato em pista sem pavimento
-  return nota >= 1 ? 'apto' : nota >= PISTA_FRACAO_QUASE ? 'quase' : 'inapto';
+  return classificarPista(ap.comp, ap.larg, a);
 }
 
 // Tempo de uma perna (h), igual ao perfilAviao, sem criar objetos (usado milhões de vezes)
@@ -181,7 +180,8 @@ function intFabricaTempo(a) {
 
 // Aeroportos aceitos como escala automática: pista adequada, país não evitado, voo regular (opcional)
 function intElegivel(ap, a, opc) {
-  return intAdequacao(ap, a) === 'apto' && !opc.evitar.has(ap.pais) && (!opc.regular || ap.regular);
+  const ad = intAdequacao(ap, a);
+  return (ad === 'apto' || (opc.amarelo && ad === 'quase')) && !opc.evitar.has(ap.pais) && (!opc.regular || ap.regular);
 }
 
 // Monta o grafo e calcula, de trás para frente a partir do destino, o menor custo de cada
@@ -191,7 +191,7 @@ function intGrafo() {
   const { origem, destino } = intEstado;
   if (!a || !destino) return null;
   const opc = intOpcoes();
-  const chave = [a.nome, opc.fracao, opc.solo, opc.regular, [...opc.evitar].sort().join(','), destino.icao,
+  const chave = [a.nome, opc.fracao, opc.solo, opc.regular, opc.amarelo, [...opc.evitar].sort().join(','), destino.icao,
     origem ? origem.icao : ''].join('|');
   if (intEstado.grafo && intEstado.grafo.chave === chave) return intEstado.grafo;
 
@@ -274,9 +274,13 @@ function intMontarRota(aeros) {
   aeros.forEach((ap, k) => {
     const papel = k === 0 ? 'Origem' : k === aeros.length - 1 ? 'Destino' : `Escala ${k}`;
     const ad = intAdequacao(ap, a);
-    if (ad !== 'apto') {
-      avisos.push({ nivel: ad === 'quase' ? 'atencao' : 'alerta',
-        texto: `${papel} ${ap.icao}: ${ad === 'semdados' ? 'sem dados de pista' : `pista ${ap.comp ? `${numeroBR(ap.comp)} × ${ap.larg ? numeroBR(ap.larg) : '?'} m` : ''}${ap.pav ? '' : ' sem pavimento'} abaixo do mínimo`}.` });
+    if (ad === 'quase') {
+      avisos.push({ nivel: 'atencao',
+        texto: `${papel} ${ap.icao}: pista ${numeroBR(ap.comp)} × ${ap.larg ? numeroBR(ap.larg) : '?'} m opera com restrição de peso`
+          + `${k < aeros.length - 1 ? '; a decolagem daqui pode exigir menos combustível do que a perna seguinte precisa' : ''}.` });
+    } else if (ad !== 'apto') {
+      avisos.push({ nivel: 'alerta',
+        texto: `${papel} ${ap.icao}: ${ad === 'semdados' ? 'sem dados de pista' : `pista ${ap.comp ? `${numeroBR(ap.comp)} × ${ap.larg ? numeroBR(ap.larg) : '?'} m` : ''}${ap.pav ? '' : ' sem pavimento'} abaixo do mínimo de pouso`}.` });
     }
     if (k > 0 && k < aeros.length - 1 && opc.evitar.has(ap.pais)) {
       avisos.push({ nivel: 'atencao', texto: `${papel} ${ap.icao} fica em país marcado para evitar (${nomePais(ap.pais)}).` });
@@ -372,8 +376,8 @@ function intAtualizarLegenda(a, cont) {
   caixa.innerHTML = `<div class="leg-titulo">Pistas para o ${esc(a.nome.split(' (')[0])}</div>`
     + Object.entries(CORES_ADEQUACAO).map(([k, v]) =>
       `<div><span class="leg-ponto" style="background:${v.cor}"></span> ${esc(v.rotulo)} <span class="leg-num">${cont[k] || 0}</span></div>`).join('')
-    + `<div class="leg-nota">Mínimo: ${numeroBR(Math.max(a.pista.decolagem, a.pista.pouso))} × ${numeroBR(a.pista.largura)} m. `
-    + 'Fora do Brasil: OurAirports.</div>';
+    + `<div class="leg-nota">Verde: ${numeroBR(Math.max(a.pista.decolagem, a.pista.pouso))} × ${numeroBR(a.pista.largura)} m (peso máximo). `
+    + `Amarelo: a partir de ${numeroBR(a.pista.pouso * PISTA_FRACAO_POUSO)} m (pouso no MLW). Fora do Brasil: OurAirports.</div>`;
 }
 
 function intPopup(ap) {
@@ -566,7 +570,7 @@ function intRenderizarParametros() {
       <summary class="parametros-titulo"><i class="fas fa-sliders"></i> Parâmetros usados no cálculo</summary>
       <table>${linhas.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
       <div class="formula">Rota mais rápida = menor soma de tempo de voo (perfil de 3 fases em cada perna) e de solo nas escalas.
-      Escalas automáticas só em aeroportos com pista adequada (verde)${opc.regular ? ' e voo regular' : ''};
+      Escalas automáticas em aeroportos com pista ${opc.amarelo ? 'verde ou amarela' : 'verde'}${opc.regular ? ' e voo regular' : ''};
       em empate, preferência por aeroportos grandes. O caminho "mais rápido" ignora vento, sobrevoo e ETOPS.</div>
       <div class="fonte">${esc(fonteParametros(a))} Pista: ${esc(a.pista.fonte)}</div>
     </details>`;
@@ -991,6 +995,7 @@ async function intExportarPDF() {
       ['Pista mínima', `${numeroBR(Math.max(r.aeronave.pista.decolagem, r.aeronave.pista.pouso))} × ${numeroBR(r.aeronave.pista.largura)} m`],
       ['Cruzeiro', `${numeroBR(r.aeronave.velCruzeiro)} km/h a ${numeroBR(r.aeronave.altitudeFt)} ft`],
       ['Escalas só com voo regular', r.opc.regular ? 'sim' : 'não'],
+      ['Escalas em pista amarela', r.opc.amarelo ? 'aceitas' : 'não'],
       ['Países evitados', r.opc.evitar.size ? [...r.opc.evitar].join(', ') : 'nenhum']
     ];
     pdf.setFontSize(8);
@@ -1078,7 +1083,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.querySelectorAll('#seletor-escopo button').forEach(b => b.addEventListener('click', () => definirEscopo(b.dataset.escopo)));
   sel.addEventListener('change', () => { intLimparRota(true); intAoMudarOpcoes(); });
-  ['int-fracao', 'int-solo', 'int-regular'].forEach(id => document.getElementById(id).addEventListener('change', intAoMudarOpcoes));
+  ['int-fracao', 'int-solo', 'int-regular', 'int-amarelo'].forEach(id => document.getElementById(id).addEventListener('change', intAoMudarOpcoes));
   document.getElementById('int-auto').addEventListener('click', () => intCalcularAutomatico(true));
   document.getElementById('int-manual').addEventListener('click', intIniciarManual);
   document.getElementById('int-pdf').addEventListener('click', intExportarPDF);

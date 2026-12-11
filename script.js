@@ -47,16 +47,29 @@ const AVIOES = {
 };
 const AVIAO_FATOR_ROTA = 1.05;   // +5% na distância: rotas aéreas, vento e controle de tráfego
 
-// Adequação da pista à aeronave (cor dos aeródromos no mapa, só no modo avião).
-// Exigência = o maior entre decolagem (MTOW) e pouso (MLW), mais a largura mínima.
-// Vale a melhor pista do aeródromo; "quase" = atinge ao menos esta fração de cada exigência.
-const PISTA_FRACAO_QUASE = 0.85;
+// Adequação da pista à aeronave (cor dos aeródromos no mapa, só no modo avião). Vale a melhor pista.
+//   verde   : comprimento ≥ o maior entre decolagem no peso máximo (MTOW) e pouso no MLW, e largura mínima
+//   amarelo : opera com restrição de peso: comprimento ≥ pouso no MLW × PISTA_FRACAO_POUSO
+//             e largura ≥ mínima × PISTA_FRACAO_LARGURA (decola mais leve, com menos combustível)
+//   vermelho: abaixo disso
+const PISTA_FRACAO_POUSO = 1.0;
+const PISTA_FRACAO_LARGURA = 0.85;
 const CORES_ADEQUACAO = {
-  apto: { cor: '#2da44e', rotulo: 'Pista adequada' },
-  quase: { cor: '#e3b341', rotulo: `Quase (≥ ${Math.round(PISTA_FRACAO_QUASE * 100)}% do mínimo)` },
-  inapto: { cor: '#cf222e', rotulo: 'Muito abaixo do mínimo' },
+  apto: { cor: '#2da44e', rotulo: 'Adequada (inclusive com peso máximo)' },
+  quase: { cor: '#e3b341', rotulo: 'Opera com restrição de peso' },
+  inapto: { cor: '#cf222e', rotulo: 'Abaixo do mínimo de pouso' },
   semdados: { cor: '#3d444d', rotulo: 'Sem dados de pista' }
 };
+
+// Classe de uma pista para a aeronave (largura desconhecida conta só pelo comprimento)
+function classificarPista(comp, larg, a) {
+  if (!comp) return 'semdados';
+  const largMin = a.pista.largura;
+  if (comp >= Math.max(a.pista.decolagem, a.pista.pouso) && (!larg || larg >= largMin)) return 'apto';
+  if (comp >= a.pista.pouso * PISTA_FRACAO_POUSO && (!larg || larg >= largMin * PISTA_FRACAO_LARGURA)) return 'quase';
+  return 'inapto';
+}
+const ORDEM_CLASSE = { apto: 3, quase: 2, inapto: 1, semdados: 0 };
 
 // Alcance de referência dos aviões (círculo vermelho no mapa), em km:
 //   VC-1: ~8.500 km "dentro das especificações de segurança" (Folha de S.Paulo, sobre o A319 presidencial)
@@ -77,11 +90,11 @@ const OPACIDADE_FORA_ALCANCE = 0.1;
 // Valores de catálogo: peso máximo, nível do mar, atmosfera padrão, sem vento e sem reserva.
 const HELICOPTEROS = {
   vh35: {
-    nome: 'VH-35 (Airbus H135)', velCruzeiro: 252, alcance: 633, autonomia: '3h36',
+    nome: 'VH-35 – pequeno (Airbus H135)', velCruzeiro: 252, alcance: 633, autonomia: '3h36',
     fonte: 'Airbus Helicopters, H135: velocidade de cruzeiro rápida 252 km/h; alcance 633 km e autonomia 3h36 com tanque padrão.'
   },
   vh36: {
-    nome: 'VH-36 (Airbus H225M Caracal)', velCruzeiro: 262, alcance: 920, autonomia: '4h30',
+    nome: 'VH-36 – grande (Airbus H225M Caracal)', velCruzeiro: 262, alcance: 920, autonomia: '4h30',
     fonte: 'Airbus Helicopters, H225M: velocidade de cruzeiro recomendada 262 km/h; alcance 920 km e autonomia 4h30 com tanques padrão.'
   },
   h60: {
@@ -391,6 +404,7 @@ async function carregarDadosAeroportos() {
 
     inicializarMapa();
     inicializarSeletores();
+    document.dispatchEvent(new Event('dados-carregados'));
   } catch (erro) {
     showError(erro.message);
   } finally {
@@ -454,16 +468,14 @@ function adequacaoPista(aero, a = aeronaveSelecionada()) {
   if (!pistas.length) return { classe: 'semdados' };
   const compMin = Math.max(a.pista.decolagem, a.pista.pouso);
   const largMin = a.pista.largura;
-  // Pista sem largura informada conta só pelo comprimento
   const notas = pistas.map(p => {
-    const fc = numeroPista(p.comprimento) / compMin;
+    const comp = numeroPista(p.comprimento);
     const larg = numeroPista(p.largura);
-    const fl = larg ? larg / largMin : 1;
-    return { p, nota: Math.min(fc, fl), semLargura: !larg };
+    return { p, comp, classe: classificarPista(comp, larg, a), semLargura: !larg };
   });
-  const melhor = notas.reduce((m, x) => (x.nota > m.nota ? x : m));
-  const classe = melhor.nota >= 1 ? 'apto' : melhor.nota >= PISTA_FRACAO_QUASE ? 'quase' : 'inapto';
-  return { classe, pista: melhor.p, compMin, largMin, semLargura: melhor.semLargura };
+  const melhor = notas.reduce((m, x) => (ORDEM_CLASSE[x.classe] > ORDEM_CLASSE[m.classe]
+    || (x.classe === m.classe && x.comp > m.comp) ? x : m));
+  return { classe: melhor.classe, pista: melhor.p, compMin, largMin, semLargura: melhor.semLargura };
 }
 
 function textoAdequacao(ad, a) {
@@ -473,7 +485,7 @@ function textoAdequacao(ad, a) {
   const p = ad.pista;
   return `${rotulo} para o ${a.nome}: melhor pista ${p.designacao || ''} com `
     + `${numeroBR(numeroPista(p.comprimento))} × ${p.largura ? numeroBR(numeroPista(p.largura)) : '?'} m; `
-    + `mínimo ${numeroBR(ad.compMin)} × ${numeroBR(ad.largMin)} m.`
+    + `peso máximo pede ${numeroBR(ad.compMin)} × ${numeroBR(ad.largMin)} m; pouso no MLW, ${numeroBR(a.pista.pouso)} m.`
     + (ad.semLargura ? ' Largura não informada.' : '');
 }
 
@@ -504,7 +516,8 @@ function atualizarLegendaPistas(a, cont) {
   caixa.innerHTML = `<div class="leg-titulo">Pistas para o ${esc(a.nome.split(' (')[0])}</div>`
     + Object.entries(CORES_ADEQUACAO).map(([k, v]) =>
       `<div><span class="leg-ponto" style="background:${v.cor}"></span> ${esc(v.rotulo)} <span class="leg-num">${cont[k] || 0}</span></div>`).join('')
-    + `<div class="leg-nota">Mínimo: ${numeroBR(Math.max(a.pista.decolagem, a.pista.pouso))} m × ${numeroBR(a.pista.largura)} m (peso máximo, nível do mar, ISA).</div>`;
+    + `<div class="leg-nota">Verde: ${numeroBR(Math.max(a.pista.decolagem, a.pista.pouso))} × ${numeroBR(a.pista.largura)} m (peso máximo). `
+    + `Amarelo: a partir de ${numeroBR(a.pista.pouso * PISTA_FRACAO_POUSO)} m (pouso no MLW). Nível do mar, ISA.</div>`;
   caixa.hidden = false;
 }
 
@@ -707,7 +720,7 @@ function inicializarMapa() {
 
   // Modo helicóptero: clique em qualquer lugar do mapa abre a opção de usar o ponto
   mapa.on('click', e => {
-    if (estado.modo !== 'heli') return;
+    if (estado.modo !== 'heli' || document.body.dataset.escopo === 'internacional') return;
     const p = criarPonto(e.latlng.lat, e.latlng.lng, 'mapa');
     L.popup({ maxWidth: 320, minWidth: 260 }).setLatLng(e.latlng).setContent(gerarPopupPonto(p, true)).openOn(mapa);
   });

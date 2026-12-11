@@ -16,7 +16,7 @@
   <div class="container">
     <div class="left-panel">
       <h1><i id="titulo-icone" class="fas fa-plane"></i> Estimativa de Tempo de Voo</h1>
-      <h2><i class="fas fa-database"></i> Fonte: Dados cadastrais de aeródromos públicos, ANAC</h2>
+      <h2 id="fonte-dados"><i class="fas fa-database"></i> Fonte: Dados cadastrais de aeródromos públicos, ANAC</h2>
       <p id="data-atualizacao"><i class="fas fa-calendar-alt"></i> Data de atualização: carregando...</p>
 
       <div class="aviso-oficial">
@@ -26,6 +26,12 @@
 
       <div id="alert-message" class="alert" role="status"></div>
 
+      <div id="seletor-escopo" class="seletor-modo seletor-escopo" role="group" aria-label="Tipo de viagem">
+        <button type="button" data-escopo="nacional" class="ativo" aria-pressed="true"><i class="fas fa-flag"></i> Nacional</button>
+        <button type="button" data-escopo="internacional" aria-pressed="false"><i class="fas fa-earth-americas"></i> Internacional</button>
+      </div>
+
+      <div id="painel-nacional">
       <div id="seletor-modo" class="seletor-modo" role="group" aria-label="Tipo de aeronave">
         <button type="button" data-modo="aviao" class="ativo" aria-pressed="true"><i class="fas fa-plane"></i> Avião</button>
         <button type="button" data-modo="heli" aria-pressed="false"><i class="fas fa-helicopter"></i> Helicóptero</button>
@@ -136,6 +142,63 @@
       <button id="limpar" class="btn btn-outline" type="button">
         <i class="fas fa-eraser"></i> Limpar trajeto
       </button>
+      </div>
+
+      <div id="painel-internacional" hidden>
+        <div class="dica">
+          <i class="fas fa-earth-americas"></i>
+          <span>Rotas entre aeroportos de qualquer país, com escalas conforme o <strong>alcance</strong> e a <strong>pista</strong>.
+          Peça a <strong>rota mais rápida</strong> ou <strong>monte passo a passo</strong>; depois, troque qualquer escala.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="int-aeronave"><i class="fas fa-plane-up"></i> Aeronave</label>
+          <select id="int-aeronave"></select>
+          <div id="int-parametros" class="parametros" hidden></div>
+        </div>
+
+        <div class="form-group grupo-origem">
+          <div class="grupo-titulo"><i class="fas fa-plane-departure"></i> Origem</div>
+          <select id="int-origem"></select>
+        </div>
+
+        <button id="int-inverter" class="btn btn-link" type="button" title="Inverter origem e destino">
+          <i class="fas fa-right-left fa-rotate-90"></i> Inverter origem e destino
+        </button>
+
+        <div class="form-group grupo-destino">
+          <div class="grupo-titulo"><i class="fas fa-plane-arrival"></i> Destino</div>
+          <select id="int-destino"></select>
+        </div>
+
+        <details class="form-group int-opcoes">
+          <summary><i class="fas fa-gear"></i> Opções de escala</summary>
+          <label for="int-fracao">Alcance utilizável por perna (%)</label>
+          <input type="number" id="int-fracao" min="30" max="100" step="5">
+          <p class="instrucao">Reserva de combustível, aeroporto de alternativa e vento. Padrão: 85%.</p>
+          <label for="int-solo">Tempo em solo por escala (h)</label>
+          <input type="number" id="int-solo" min="0" max="24" step="0.25">
+          <label class="check"><input type="checkbox" id="int-regular" checked> Escalas automáticas só em aeroportos com voo regular</label>
+          <label class="check"><input type="checkbox" id="int-amarelo"> Aceitar escalas em pista amarela (com restrição de peso)</label>
+          <label for="int-evitar">Países a evitar nas escalas</label>
+          <select id="int-evitar" multiple></select>
+        </details>
+
+        <div class="botoes-int">
+          <button id="int-auto" class="btn btn-primary" type="button"><i class="fas fa-route"></i> Rota mais rápida</button>
+          <button id="int-manual" class="btn btn-outline" type="button"><i class="fas fa-shoe-prints"></i> Montar passo a passo</button>
+        </div>
+
+        <div id="int-passo" class="resultado passo" hidden></div>
+        <div id="int-resultado" class="resultado rota-int" hidden></div>
+
+        <button id="int-pdf" class="btn btn-primary" type="button" disabled>
+          <i class="fas fa-file-pdf"></i> Exportar Rota em PDF
+        </button>
+        <button id="int-limpar" class="btn btn-outline" type="button">
+          <i class="fas fa-eraser"></i> Limpar rota
+        </button>
+      </div>
     </div>
 
     <div class="right-panel">
@@ -157,5 +220,6 @@
   <script src="https://cdn.jsdelivr.net/npm/choices.js@10.2.0/public/assets/scripts/choices.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="script.js"></script>
+  <script src="internacional.js"></script>
 </body>
 </html>

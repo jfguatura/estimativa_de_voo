@@ -1,0 +1,33 @@
+name: Atualizar_Aeroportos_Mundo
+
+on:
+  schedule:
+    - cron: '30 3 1 * *'   # todo dia 1º, depois da atualização da ANAC
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/gerar_aeroportos_mundo.py'   # regenera quando o script muda
+
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Clonar o repositório
+        uses: actions/checkout@v4
+
+      - name: Gerar aeroportos_mundo.json (OurAirports)
+        run: python3 scripts/gerar_aeroportos_mundo.py
+
+      - name: Commit e push se houver mudanças
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add aeroportos_mundo.json
+          if git diff --cached --quiet; then
+            echo "Nenhuma atualização encontrada."
+          else
+            git commit -m "Atualização dos aeroportos do mundo (OurAirports) via GitHub Actions"
+            git push origin HEAD:${{ github.ref }}
+          fi

@@ -950,7 +950,8 @@ async function intExportarPDF() {
     };
     const texto = (t, negrito = false, tam = 8.5, cor = [33, 37, 41]) => {
       pdf.setFont('helvetica', negrito ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.setTextColor(...cor);
-      const partes = pdf.splitTextToSize(String(t), lE);
+      // A fonte padrão do PDF não tem a seta "→"
+      const partes = pdf.splitTextToSize(String(t).replace(/→/g, '->').replace(/−/g, '-'), lE);
       pdf.text(partes, xE, y); y += partes.length * tam * 0.4 + 0.6;
     };
 

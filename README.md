@@ -36,6 +36,19 @@ No modo avião, com a aeronave escolhida, cada aeródromo é colorido pela sua *
 
 É uma triagem para planejamento: altitude, temperatura, inclinação, resistência do piso (PCN/PCR) e o peso real mudam a pista necessária. Os agrupamentos do mapa mostram um anel com a proporção de cada cor. Helicópteros e aeronaves personalizadas não usam essa classificação.
 
+## Internacional: rotas com escalas
+
+A chave **Nacional | Internacional** no topo troca a base de dados. A base mundial (`aeroportos_mundo.json`, ~5,3 mil aeroportos médios e grandes do OurAirports, ~190 KB comprimido) só é baixada quando alguém escolhe *Internacional*. Ela é gerada por `scripts/gerar_aeroportos_mundo.py` no workflow `atualizar_aeroportos_mundo.yml` (todo dia 1º, ou quando o script muda). No Brasil, valem as pistas do `pistas.json` (ROTAER/ANAC), e os aeródromos da ANAC que faltam na base mundial são acrescentados.
+
+- **Rota mais rápida**: menor soma de tempo de voo (perfil de 3 fases em cada perna) e de tempo em solo nas escalas (padrão 1,5 h). As escalas automáticas só usam aeroportos com pista adequada (verde) e, por padrão, com voo regular; em caso de empate, a preferência vai para aeroportos grandes (`INT_PREFERENCIA_GRANDE_H`). O algoritmo é o de Dijkstra, calculado no navegador em menos de 1 s.
+- **Perna máxima**: alcance × fração utilizável (padrão 85%, para reserva, alternativa e vento), já descontado o fator de rota.
+- **Trocar escala**: lista as alternativas ao alcance a partir da escala anterior, com quanto tempo cada uma acrescenta, e recalcula o resto da rota.
+- **Montar passo a passo**: o mapa mostra o círculo de alcance a partir do último ponto e numera as 5 escalas que mais aproximam do destino. Dá para desfazer ou completar automaticamente a qualquer momento.
+- **Países a evitar**: não entram nas escalas automáticas (e aparecem esmaecidos no mapa).
+- PDF com a rota em arcos de círculo máximo, as pernas, os tempos e os parâmetros.
+
+Não considera autorizações de sobrevoo, ETOPS, vento, NOTAM, horário dos aeroportos nem disponibilidade de combustível. Fora do Brasil, as pistas vêm do OurAirports (base colaborativa): servem para triagem, não para planejamento.
+
 ## Mapa
 
 - Seletor de mapas (canto superior direito): Padrão (OpenStreetMap), Ruas, Relevo (topográfico), Relevo sombreado, Satélite, Satélite com nomes, Claro, Escuro e Humanitário. A escolha fica guardada no navegador, separada para o tema claro e o escuro; no tema escuro o padrão é o mapa Escuro.

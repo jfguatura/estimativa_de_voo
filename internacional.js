@@ -18,6 +18,9 @@ const INT_SOLO_H = 1.5;            // tempo de solo em cada escala (combustível
 const INT_MAX_ALTERNATIVAS = 8;    // alternativas listadas ao trocar uma escala
 const INT_MAX_SUGESTOES = 5;       // sugestões destacadas no modo passo a passo
 const INT_ORIGEM_PADRAO = 'SBBR';
+// Desempate: entre rotas quase iguais, prefere escalas em aeroportos grandes (hubs internacionais).
+// Só influencia a escolha; não entra no tempo mostrado.
+const INT_PREFERENCIA_GRANDE_H = 0.25;
 const COR_ESCALA = '#6f42c1';
 
 const intEstado = {
@@ -62,9 +65,18 @@ async function intCarregar() {
     showLoading('Carregando aeroportos do mundo...');
     const t0 = performance.now();
     try {
-      const r = await fetch('aeroportos_mundo.json');
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const bruto = await r.json();
+      let bruto;
+      try {
+        const r = await fetch('aeroportos_mundo.json');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        bruto = await r.json();
+      } catch (e) {
+        // Cache corrompido ou download interrompido: tenta de novo sem cache
+        intLog('nova tentativa sem cache:', e.message);
+        const r = await fetch('aeroportos_mundo.json', { cache: 'reload' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        bruto = await r.json();
+      }
       const c = Object.fromEntries(bruto.campos.map((n, i) => [n, i]));
       intEstado.geradoEm = bruto.gerado_em;
       const lista = bruto.dados.map(d => ({
@@ -190,6 +202,8 @@ function intGrafo() {
   const lat = new Float64Array(n), lon = new Float64Array(n), cosl = new Float64Array(n);
   nos.forEach((ap, i) => { lat[i] = ap.lat * rad; lon[i] = ap.lon * rad; cosl[i] = Math.cos(lat[i]); });
   const idx = new Map(nos.map((ap, i) => [ap, i]));
+  const pen = new Float64Array(n);
+  nos.forEach((ap, i) => { pen[i] = ap.tipo === 'G' ? 0 : INT_PREFERENCIA_GRANDE_H; });
   const tempo = intFabricaTempo(a);
   const maxLeg = intPernaMaxima(a, opc);
   const dist = (i, j) => {
@@ -208,7 +222,7 @@ function intGrafo() {
     for (let i = 0; i < n; i++) if (!feito[i] && custo[i] < melhor) { melhor = custo[i]; u = i; }
     if (u < 0) break;
     feito[u] = 1;
-    const base = custo[u] + (u === s ? 0 : opc.solo);
+    const base = custo[u] + (u === s ? 0 : opc.solo + pen[u]);
     for (let v = 0; v < n; v++) {
       if (feito[v]) continue;
       const d = dist(u, v);
@@ -217,7 +231,7 @@ function intGrafo() {
       if (c < custo[v]) { custo[v] = c; prox[v] = u; }
     }
   }
-  const g = { chave, a, opc, nos, idx, dist, tempo, maxLeg, custo, prox, destinoIdx: s };
+  const g = { chave, a, opc, nos, idx, pen, dist, tempo, maxLeg, custo, prox, destinoIdx: s };
   intEstado.grafo = g;
   intLog(`grafo: ${n} aeroportos elegíveis, perna máx. ${Math.round(maxLeg)} km, ${Math.round(performance.now() - t0)} ms`);
   return g;
@@ -471,7 +485,7 @@ function intDesenharRota(aeros, ajustar = true) {
 }
 
 function intDesenharSelecao() {
-  if (intEstado.rota || intEstado.manual) return;
+  if (intEstado.rota || intEstado.manual || !intEstado.camadaRota) return;
   intEstado.camadaRota.clearLayers();
   [['origem', intEstado.origem], ['destino', intEstado.destino]].forEach(([lado, ap]) => {
     if (ap) {
@@ -515,7 +529,7 @@ function intMontarSeletores() {
   document.getElementById('int-evitar').addEventListener('change', intAoMudarOpcoes);
 
   const origem = intEstado.porIcao.get(INT_ORIGEM_PADRAO);
-  if (origem) intDefinir('origem', origem, false);
+  if (origem) intDefinir('origem', origem, true);
 }
 
 function intSincronizarCampo(lado) {
@@ -552,7 +566,8 @@ function intRenderizarParametros() {
       <summary class="parametros-titulo"><i class="fas fa-sliders"></i> Parâmetros usados no cálculo</summary>
       <table>${linhas.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
       <div class="formula">Rota mais rápida = menor soma de tempo de voo (perfil de 3 fases em cada perna) e de solo nas escalas.
-      Escalas automáticas só em aeroportos com pista adequada (verde)${opc.regular ? ' e voo regular' : ''}.</div>
+      Escalas automáticas só em aeroportos com pista adequada (verde)${opc.regular ? ' e voo regular' : ''};
+      em empate, preferência por aeroportos grandes. O caminho "mais rápido" ignora vento, sobrevoo e ETOPS.</div>
       <div class="fonte">${esc(fonteParametros(a))} Pista: ${esc(a.pista.fonte)}</div>
     </details>`;
   caixa.hidden = false;
@@ -614,12 +629,18 @@ function intAlternativas(k) {
     if (usados.has(c) || !Number.isFinite(g.custo[i])) continue;
     const d = intDistancia(anterior, c);
     if (d > g.maxLeg) continue;
-    const total = c === intEstado.destino
+    const escore = c === intEstado.destino
       ? prefixo + g.tempo(d)
-      : prefixo + g.tempo(d) + g.opc.solo + g.custo[i];
-    lista.push({ ap: c, total, delta: total - r.total, atual: c === r.aeros[k] });
+      : prefixo + g.tempo(d) + g.opc.solo + g.pen[i] + g.custo[i];
+    lista.push({ ap: c, escore, atual: c === r.aeros[k] });
   }
-  lista.sort((x, y) => x.total - y.total);
+  lista.sort((x, y) => x.escore - y.escore);
+  // Tempo real (sem a preferência por aeroportos grandes) das primeiras opções
+  lista.slice(0, INT_MAX_ALTERNATIVAS * 2).concat(lista.filter(x => x.atual)).forEach(x => {
+    const resto = x.ap === intEstado.destino ? [x.ap] : intCaminho(g, x.ap);
+    x.total = resto ? intMontarRota([...r.aeros.slice(0, k), ...resto]).total : Infinity;
+    x.delta = x.total - r.total;
+  });
   const escolhidas = lista.slice(0, INT_MAX_ALTERNATIVAS);
   const atual = lista.find(x => x.atual);
   if (atual && !escolhidas.includes(atual)) escolhidas.push(atual);
@@ -698,7 +719,7 @@ function intPassoAtualizar(ajustar = false) {
       if (usados.has(c) || c === intEstado.destino || !Number.isFinite(g.custo[i])) continue;
       const d = intDistancia(ultimo, c);
       if (d > raio) continue;
-      sugestoes.push({ ap: c, d, resto: g.custo[i], total: g.tempo(d) + g.opc.solo + g.custo[i] });
+      sugestoes.push({ ap: c, d, resto: g.custo[i], total: g.tempo(d) + g.opc.solo + g.pen[i] + g.custo[i] });
     }
     sugestoes.sort((x, y) => x.total - y.total);
     sugestoes.splice(INT_MAX_SUGESTOES);

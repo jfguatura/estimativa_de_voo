@@ -684,3 +684,6 @@ body[data-escopo="internacional"] .legenda-alcance:not(.legenda-int) { display: 
 }
 .popup-aero .nota { font-size: 0.75rem; color: #6c757d; margin-top: 0.3rem; }
 [hidden] { display: none !important; }
+button.btn-link { border: 0; background: none; cursor: pointer; font-family: inherit; color: var(--primary-color); }
+button.btn-link:disabled { color: inherit; cursor: default; text-decoration: none; }
+.alternativas li .sec { margin-left: 0.2rem; }

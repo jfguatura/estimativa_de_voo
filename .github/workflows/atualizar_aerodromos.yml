@@ -37,15 +37,26 @@ jobs:
           EOF
           mv novo.json AerodromosPublicos.json
 
+      - name: Atualizar pistas (ROTAER/AISWEB, com fallback ANAC 2025 e OurAirports)
+        # Consulta o ROTAER de cada aeródromo com intervalo de 1 s (~10 min no total).
+        # Se o AISWEB falhar, mantém a última leitura boa; o passo nunca derruba o workflow.
+        continue-on-error: true
+        timeout-minutes: 40
+        run: python3 scripts/atualizar_pistas.py
+
       - name: Commit e push se houver mudanças
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- AerodromosPublicos.json; then
+          mudou_aerodromos=false
+          git diff --quiet -- AerodromosPublicos.json || mudou_aerodromos=true
+          if [ "$mudou_aerodromos" = true ]; then
+            echo "{\"data_atualizacao\": \"$(date -u +%Y-%m-%d)\"}" > metadados.json
+          fi
+          git add AerodromosPublicos.json metadados.json pistas.json
+          if git diff --cached --quiet; then
             echo "Nenhuma atualização encontrada."
           else
-            echo "{\"data_atualizacao\": \"$(date -u +%Y-%m-%d)\"}" > metadados.json
-            git add AerodromosPublicos.json metadados.json
-            git commit -m "Atualização mensal do AerodromosPublicos.json via GitHub Actions"
+            git commit -m "Atualização mensal de aeródromos e pistas via GitHub Actions"
             git push origin HEAD:${{ github.ref }}
           fi

@@ -6,6 +6,36 @@ Site: https://jfguatura.github.io/estimativa_de_voo/
 
 Os aeródromos vêm do cadastro de aeródromos públicos da ANAC (`AerodromosPublicos.json`), atualizado todo dia 1º pelo workflow `.github/workflows/atualizar_aerodromos.yml`. A distância é calculada em linha reta (ortodrômica) entre origem e destino.
 
+## Dados de pista
+
+O arquivo `pistas.json` é gerado por `scripts/atualizar_pistas.py`, que roda no mesmo workflow mensal. Para cada aeródromo, usa a primeira fonte disponível:
+
+1. **ROTAER/AISWEB (DECEA)**: fonte oficial, atualizada a cada ciclo AIRAC. O script consulta a página de cada aeródromo com intervalo de 1 s (~10 min no total).
+2. A última leitura boa do ROTAER, se a consulta do mês falhar.
+3. Cadastro da ANAC de mai/2025 (`pistas_2025.json`), o último publicado com dados de pista.
+4. OurAirports (domínio público, colaborativo), só para o que faltar.
+
+O popup de cada aeródromo mostra a fonte e a data dos dados. Para rodar no computador: `python scripts/atualizar_pistas.py -v` (o `-v` mostra cada consulta; `--limite 20` faz um teste rápido sem gravar). Se o DECEA liberar uma chave da API do AISWEB, ela pode substituir a leitura das páginas (guardada como *secret* do repositório).
+
+## Adequação da pista à aeronave
+
+No modo avião, com a aeronave escolhida, cada aeródromo é colorido pela sua **melhor pista** em relação ao mínimo da aeronave: comprimento = o maior entre decolagem no peso máximo (MTOW) e pouso no peso máximo de pouso (MLW), ao nível do mar e em atmosfera padrão, mais a largura mínima.
+
+| Cor | Significado |
+|---|---|
+| Verde | atende comprimento e largura |
+| Amarelo | atinge pelo menos 85% de cada exigência (`PISTA_FRACAO_QUASE`) |
+| Vermelho | muito abaixo do mínimo |
+| Cinza-escuro | sem dados de pista |
+
+| Aeronave | Decolagem (MTOW) | Pouso (MLW) | Largura | Fonte |
+|---|---|---|---|---|
+| VC-1 (A319/ACJ319) | 1.850 m | 1.360 m | 30 m | dados do ACJ319 |
+| VC-2 (E190) | 1.830 m | 1.226 m | 30 m | ficha técnica Embraer (E190 LR) |
+| KC-30 (A330-200) | 2.300 m | 1.800 m | 45 m | SKYbrary; código 4E |
+
+É uma triagem para planejamento: altitude, temperatura, inclinação, resistência do piso (PCN/PCR) e o peso real mudam a pista necessária. Os agrupamentos do mapa mostram um anel com a proporção de cada cor. Helicópteros e aeronaves personalizadas não usam essa classificação.
+
 ## Mapa
 
 - Seletor de mapas (canto superior direito): Padrão (OpenStreetMap), Ruas, Relevo (topográfico), Relevo sombreado, Satélite, Satélite com nomes, Claro, Escuro e Humanitário. A escolha fica guardada no navegador, separada para o tema claro e o escuro; no tema escuro o padrão é o mapa Escuro.

@@ -963,7 +963,7 @@ function listaParametros(a) {
   const n = v => v.toLocaleString('pt-BR');
   const min = (alt, razao) => `${Math.round(alt / razao)} min`;
   const pista = a.pista
-    ? [['Pista mínima', `${n(Math.max(a.pista.decolagem, a.pista.pouso))} × ${n(a.pista.largura)} m (decolagem ${n(a.pista.decolagem)} m, pouso ${n(a.pista.pouso)} m)`]]
+    ? [['Pista mínima', `${n(Math.max(a.pista.decolagem, a.pista.pouso))} × ${n(a.pista.largura)} m`]]
     : [];
   return [
     ...pista,
@@ -990,8 +990,7 @@ function fonteParametros(a) {
     return `${a.fonte} Valores de catálogo (peso máximo, nível do mar, atmosfera padrão, sem vento, sem reserva). `
       + `Acréscimo de ${HELI_ACRESCIMO_MIN} min e reserva de ${HELI_RESERVA_MIN} min adotados por esta ferramenta.`;
   }
-  return `${a.fonte} Fator de rota de ${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% adotado pela ferramenta. ${FONTE_ALCANCE_AVIOES}`
-    + (a.pista ? ` Pista: ${a.pista.fonte}` : '');
+  return `${a.fonte} Fator de rota de ${Math.round((AVIAO_FATOR_ROTA - 1) * 100)}% adotado pela ferramenta. ${FONTE_ALCANCE_AVIOES}`;
 }
 
 function renderizarParametros() {
@@ -1007,6 +1006,7 @@ function renderizarParametros() {
       <table>${listaParametros(a).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
       <div class="formula">${esc(formulaTexto())}</div>
       <div class="fonte">${esc(fonteParametros(a))}</div>
+      ${a.pista && estado.modo === 'aviao' ? `<div class="fonte">Pista mínima = o maior entre decolagem (${a.pista.decolagem.toLocaleString('pt-BR')} m) e pouso (${a.pista.pouso.toLocaleString('pt-BR')} m), mais a largura. ${esc(a.pista.fonte)}</div>` : ''}
     </details>`;
   caixa.hidden = false;
 }

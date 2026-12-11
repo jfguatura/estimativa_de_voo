@@ -492,10 +492,14 @@ body[data-modo="heli"] .leaflet-container { cursor: crosshair; }
   border-radius: 0.3rem;
   padding: 0.5rem 0.6rem;
 }
-.parametros-titulo { font-weight: 700; margin-bottom: 0.25rem; color: var(--primary-color); }
+.parametros-titulo { display: block; font-weight: 700; color: var(--primary-color); cursor: pointer; list-style: none; user-select: none; }
+.parametros-titulo::marker, .parametros-titulo::-webkit-details-marker { content: ''; display: none; }
+.parametros-titulo::after { content: '\f078'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 0.7rem; float: right; transition: transform 0.2s; }
+.parametros details[open] > .parametros-titulo { margin-bottom: 0.25rem; }
+.parametros details[open] > .parametros-titulo::after { transform: rotate(180deg); }
 .parametros table { width: 100%; border-collapse: collapse; }
 .parametros th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 1px 0; }
-.parametros td { text-align: right; font-weight: 600; padding: 1px 0 1px 0.5rem; white-space: nowrap; }
+.parametros td { text-align: right; font-weight: 600; padding: 1px 0 1px 0.5rem; }
 .parametros .formula { margin-top: 0.35rem; }
 .parametros .fonte { margin-top: 0.25rem; color: var(--text-muted); font-size: 0.74rem; line-height: 1.35; }
 

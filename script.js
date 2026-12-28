@@ -356,7 +356,21 @@ async function carregarDataAtualizacao(responseDados) {
   return null;
 }
 
+// Confere se as bibliotecas (servidas pelo próprio site, pasta vendor/) carregaram
+function bibliotecasFaltando() {
+  const faltam = [['Leaflet', window.L], ['Leaflet.markercluster', window.L && L.markerClusterGroup],
+    ['Choices.js', window.Choices], ['jsPDF', window.jspdf]].filter(([, ok]) => !ok).map(([n]) => n);
+  if (faltam.length) console.error('[inicialização] bibliotecas que não carregaram:', faltam);
+  else console.info('[inicialização] bibliotecas carregadas: Leaflet, markercluster, Choices.js, jsPDF');
+  return faltam;
+}
+
 async function carregarDadosAeroportos() {
+  const faltam = bibliotecasFaltando().filter(n => n !== 'jsPDF');   // sem jsPDF, só o PDF deixa de funcionar
+  if (faltam.length) {
+    showError(`Não foi possível carregar parte do site (${faltam.join(', ')}). Recarregue a página com Ctrl+Shift+R.`);
+    return;
+  }
   showLoading('Carregando dados de aeroportos...');
   try {
     const response = await fetch('AerodromosPublicos.json', { cache: 'no-cache' });
@@ -735,7 +749,7 @@ function inicializarMapa() {
         mapa.closePopup();
         definirLocal(botao.dataset.definir, aero);
         const rotulo = botao.dataset.definir === 'origem' ? 'Origem' : 'Destino';
-        if (!estado.trajeto) showMessage(`${rotulo} definida: ${aero.codigo_oaci} – ${aero.nome}`, 'info');
+        if (!estado.trajeto) showMessage(`${rotulo} definid${botao.dataset.definir === 'origem' ? 'a' : 'o'}: ${aero.codigo_oaci} – ${aero.nome}`, 'info');
       });
     });
     el.querySelectorAll('[data-definir-ponto]').forEach(botao => {
@@ -745,7 +759,7 @@ function inicializarMapa() {
         mapa.closePopup();
         definirLocal(lado, p);
         const rotulo = lado === 'origem' ? 'Origem' : 'Destino';
-        if (!estado.trajeto) showMessage(`${rotulo} definida no mapa: ${rotuloCurto(p)}`, 'info');
+        if (!estado.trajeto) showMessage(`${rotulo} definid${lado === 'origem' ? 'a' : 'o'} no mapa: ${rotuloCurto(p)}`, 'info');
       });
     });
   });
@@ -907,7 +921,7 @@ function aplicarCoordenadas(lado) {
   definirLocal(lado, p);
   if (!estado.trajeto) {
     mapa.setView([p.latitude, p.longitude], Math.max(mapa.getZoom(), 8));
-    showMessage(`${lado === 'origem' ? 'Origem' : 'Destino'} definida: ${rotuloCurto(p)}`, 'info');
+    showMessage(`${lado === 'origem' ? 'Origem definida' : 'Destino definido'}: ${rotuloCurto(p)}`, 'info');
   }
 }
 

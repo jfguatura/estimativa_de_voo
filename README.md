@@ -49,6 +49,10 @@ A chave **Nacional | Internacional** no topo troca a base de dados. A base mundi
 
 Não considera autorizações de sobrevoo, ETOPS, vento, NOTAM, horário dos aeroportos nem disponibilidade de combustível. Fora do Brasil, as pistas vêm do OurAirports (base colaborativa): servem para triagem, não para planejamento.
 
+## Bibliotecas
+
+Leaflet 1.9.4, Leaflet.markercluster 1.5.3, Choices.js 10.2.0, Font Awesome 6.4.0 e jsPDF 4.2.1 ficam na pasta `vendor/`, servidas pelo próprio site: assim ele não depende de CDN externo (que pode ser bloqueado por redes corporativas). São cópias idênticas aos pacotes do npm (o `integrity` no `index.html` confere cada arquivo). Para atualizar uma biblioteca: baixar o pacote do npm, copiar os arquivos para `vendor/` e recalcular o hash com `openssl dgst -sha384 -binary arquivo | openssl base64 -A`.
+
 ## Mapa
 
 - Seletor de mapas (canto superior direito): Padrão (OpenStreetMap), Ruas, Relevo (topográfico), Relevo sombreado, Satélite, Satélite com nomes, Claro, Escuro e Humanitário. A escolha fica guardada no navegador, separada para o tema claro e o escuro; no tema escuro o padrão é o mapa Escuro.
